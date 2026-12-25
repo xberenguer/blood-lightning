@@ -180,14 +180,49 @@ function cloudControls(){
 }
 
 const trig=[0,15,18,29];
-const bits=[],labels=['Broad clouds','Backlit clouds','Near clouds','Cloud glow','Sharp bolt','Paint all cells as ASCII'];
-function compose(){
- const mask=bits.reduce((m,b,i)=>m+(b.checked?1<<i:0),0);
- paint(mainFrame(17,mask),$('stack'),2560);
- $('result').textContent=mask===63?'Finished frame · 2560 × 1664':mask&32?'ASCII · '+bits.slice(0,5).filter(b=>b.checked).length+' of 5 inputs':'Cell colors · no strokes';
-}
-function layers(inputs){
- $('result').textContent='Finished frame · 2560 × 1664';
+const layerSample=17;
+function layers(inputs,duration){
+ const bits=[],labels=['Broad clouds','Backlit clouds','Near clouds','Cloud glow','Sharp bolt','Paint all cells as ASCII'];
+ const play=$('playFlash'),slider=$('flashAge');
+ slider.max=duration;
+ let mask=63,frame=null,started,finished=false;
+ function setTime(t){
+  slider.value=t;
+  $('flashTime').textContent=ms(t);
+  slider.setAttribute('aria-valuetext',ms(t));
+ }
+ function show(t){
+  finished=false;
+  setTime(t);
+  paint(mainFrame(t,mask),$('stack'),2560);
+ }
+ function stop(){
+  cancelAnimationFrame(frame);frame=null;
+  play.textContent='Play flash';
+ }
+ function advance(now){
+  // Follow the renderer's 60 Hz clock even when the display skips a frame.
+  const t=Math.min(duration,Math.floor((now-started)*60/1000));
+  if(t>+slider.value)show(t);
+  if(t===duration){stop();finished=true}
+  else frame=requestAnimationFrame(advance);
+ }
+ play.onclick=()=>{
+  if(frame!==null){stop();return}
+  show(0);
+  started=performance.now();
+  play.textContent='Stop';
+  frame=requestAnimationFrame(advance);
+ };
+ slider.oninput=()=>{stop();show(+slider.value)};
+ $('pause').addEventListener('click',stop);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+ function compose(){
+  mask=bits.reduce((m,b,i)=>m+(b.checked?1<<i:0),0);
+  // After the flash fades, show the lit sample so changes are visible again.
+  show(finished?layerSample:+slider.value);
+  $('result').textContent=mask===63?'Finished frame · 2560 × 1664':mask&32?'ASCII · '+bits.slice(0,5).filter(b=>b.checked).length+' of 5 inputs':'Cell colors · no strokes';
+ }
  const thumbs=[...inputs,$('maps').children[0].firstChild,$('maps').children[1].firstChild];
  labels.forEach((name,i)=>{
   if(i===0||i===3||i===5)$('switches').append(el('div','group',i===0?'1 · Cloud layers':i===3?'2 · Add light':'3 · Final pass'));
@@ -197,7 +232,10 @@ function layers(inputs){
   inp.type='checkbox';inp.checked=true;inp.onchange=compose;bits.push(inp);
   label.append(c,el('span','',name),inp);$('switches').append(label);
  });
- $('all').onclick=()=>{bits.forEach(b=>b.checked=true);compose()};
+ $('all').onclick=()=>{stop();bits.forEach(b=>b.checked=true);slider.value=layerSample;compose()};
+ setTime(layerSample);
+ $('result').textContent='Finished frame · 2560 × 1664';
+ play.disabled=slider.disabled=false;
  $('save').onclick=()=>savePNG($('stack'),'blood-lightning-hook.png');
  $('stack').onclick=()=>$('stack').toBlob(blob=>{
   const url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),120000);
@@ -280,14 +318,14 @@ function pulse(f){
 async function start(){
  pictures();showTrace();eng=makeEngine();
  sky(340);cloudControls();
- const f=mainFrame(17);
+ const f=mainFrame(layerSample);
  const peak=f.pixels.slice();
  const globe=figure('maps','Glow in the clouds'),bolt=figure('maps','Bright path'),composite=figure('maps','Finished sky');
  gray(globe,f.glow);gray(bolt,f.bolt);paint(f,$('stack'),2560);copy($('stack'),composite,706);
  // Show the actual cloud windows used in the example, independent of the seed controls.
  const inputs=widths.map((w,i)=>{
   const c=el('canvas'),samples=new Uint8Array(512*238);
-  const start=(f.start+17)*w/324000;
+  const start=(f.start+layerSample)*w/324000;
   const col=n=>Math.floor(n/w)*487424+offs[i]+n%w;
   for(let x=0;x<512;x++){
    const p=start+(x+.5)*1.875-.5,j=Math.floor(p),l=col(j),r=col(j+1);
@@ -298,7 +336,7 @@ async function start(){
   }
   gray(c,samples);return c;
  });
- layers(inputs);
+ layers(inputs,f.duration);
  const rising=mainFrame(10).pixels.slice();letters(f,rising,peak);pulse(f);
  const wait=()=>new Promise(resolve=>setTimeout(resolve,10));await wait();
  for(let j=0;j<3;j++){
@@ -310,6 +348,6 @@ async function start(){
   paint(draw(6603,t,63,779),figure('six','Stage '+(i+1),'Begins at '+ms(start)));
   await wait();
  }
- mainFrame(17);$('status').hidden=true;document.documentElement.dataset.ready='yes';
+ mainFrame(layerSample);$('status').hidden=true;document.documentElement.dataset.ready='yes';
 }
 start().catch(err=>{$('status').textContent='The interactive renderer could not start. Open README.md for the illustrated version.';throw err});
