@@ -236,7 +236,7 @@ function layers(inputs,duration){
  setTime(layerSample);
  $('result').textContent='Finished frame · 2560 × 1664';
  play.disabled=slider.disabled=false;
- $('save').onclick=()=>savePNG($('stack'),'blood-lightning-hook.png');
+ $('save').onclick=()=>savePNG($('stack'),'blood-lightning-005.png');
  $('stack').onclick=()=>$('stack').toBlob(blob=>{
   const url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),120000);
  });
