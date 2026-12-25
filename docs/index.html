@@ -84,8 +84,14 @@
 <div class="eyebrow">Back to the first generated sky</div><h2>How the bolt lights the clouds</h2>
 <p>Blood gives the bolt a soft glow that spreads through the clouds and a sharp line that follows the path. Both feed the same grid of characters. The three pictures below show how they fit together.</p>
 <div class="three" id="maps"></div>
+<div class="between layer-controls">
+<button class="blue" id="playFlash" aria-controls="stackScreen" disabled>Play flash</button>
+<input type="range" id="flashAge" min="0" aria-label="Time into the flash with selected layers" disabled>
+<span id="flashTime"></span>
+<button id="all">Reset layers</button>
+</div>
 <div class="stack"><div id="switches"></div><figure><canvas id="stack" aria-label="Generated A with the selected layers enabled"></canvas><figcaption><span id="result"></span><button id="save">Save full PNG ↓</button></figcaption></figure></div>
-<div class="between note compact"><span>Switch off the final pass to see the colors before Blood draws the letters.</span><button id="all">Reset layers</button></div>
+<p class="note">Switch layers on and off as the flash plays, or drag the slider to hold a moment still. Turn off the final pass to see the colors before Blood draws the letters.</p>
 </section>
 <section class="story" id="letter">
 <div class="eyebrow">Under the magnifier</div><h2>Even the bolt is made of letters</h2>
