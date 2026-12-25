@@ -43,15 +43,31 @@ The left picture is a frame from the previous photo-based wallpaper. Follow the 
 
 ### What does Blood actually keep?
 
-The old wallpaper stored a grid of brightness values for each strike. The [fitting tool](tools/fit_bolts.py) follows the brightest connected lines and marks the bends. For the example above, known as pattern 005, it found one main path and two small forks.
+The [fitting tool](tools/fit_bolts.py) follows the brightest lines in the original light map and marks their bends. Each point takes **six bytes**. Four store its position, one stores brightness and one stores width. Blood joins the points and spreads light into the surrounding clouds.
 
-![Original brightness map, 42 traced points and the bolt drawn from those points, with the storage calculation](docs/trace.png)
+**[Compare every visible bolt](https://xberenguer.github.io/blood-lightning/Traces.html#005)** · Browse all 294 bolts. Pattern 014 has six stages, bringing the total to 299 drawings.
 
-Each point records its position, width and brightness. Blood joins the points, adds small bends and spreads light around the line. The pattern takes **1,200 bytes** in memory after unpacking. It can still light the full 2560 × 1664 display.
+**[005 · The hook](https://xberenguer.github.io/blood-lightning/Traces.html#005)**
+
+This is the bolt from the three skies above. Follow its long path to the two small forks. The whole pattern takes **1,200 bytes** in memory.
+
+![Pattern 005. Original light, 42 stored points on three paths and the reconstructed hook.](docs/trace.png)
+
+**[372 · The arch](https://xberenguer.github.io/blood-lightning/Traces.html#372)**
+
+Look just left of the highest bend. A short branch drops from the arch, then a gap separates it from the light below. Blood stores those sections as separate paths.
+
+![Pattern 372. Four paths with 171 points preserve the arch and its gaps in 1,976 bytes.](docs/trace-372.png)
+
+**[086 · The branching strike](https://xberenguer.github.io/blood-lightning/Traces.html#086)**
+
+Follow the fork that runs down from the middle. Its fine branches account for many of the **26 paths** in this drawing.
+
+![Pattern 086. The 419 points and supporting data take 3,508 bytes in memory.](docs/trace-086.png)
 
 ### What gets lost?
 
-Turn off the random movement and the outlines can be compared directly. Both versions put 188 cells above the brightness threshold of 90 out of 255. Of these, **166 are in exactly the same place**. Find the small detached orange spark at the upper left. The tracing step missed it. The sharp turn at the tip also came out smoother.
+Look back at **005 · The hook**. With random movement turned off, the original and reconstructed outlines line up for comparison. Both versions put 188 cells above the brightness threshold of 90 out of 255. Of these, **166 are in exactly the same place**. Find the small detached orange spark at the upper left. The tracing step missed it. The sharp turn at the tip also came out smoother.
 
 ![Matching cells in white, original-only cells in orange, regenerated-only cells in blue](docs/overlap.png)
 
@@ -65,44 +81,32 @@ The old sky started over at 90 minutes. The new one keeps growing beyond the rig
 
 ### How the bolt lights the clouds
 
-Choose a layer to replay **Generated A** in slow motion. The left side shows the flash **without that layer**. The right side shows **all six layers**. Choose the same layer again to close it.
+Watch **Generated A** in slow motion. Each row removes one layer on the **left** and keeps all six on the **right**. Follow the bright hook to see how the glow, the bolt and the letters fit together.
 
 <table>
 <tr><td width="960">
-<details>
-<summary><strong>Broad clouds</strong> · The shape of the storm</summary>
+<strong>Broad clouds</strong> · The shape of the storm
 <p><img src="docs/layer-broad.webp" alt="The large cloud banks change the outline of the lit sky."></p>
-</details>
 </td></tr>
 <tr><td>
-<details>
-<summary><strong>Backlit clouds</strong> · Light behind the clouds</summary>
+<strong>Backlit clouds</strong> · Light behind the clouds
 <p><img src="docs/layer-backlit.webp" alt="Backlit clouds break the smooth glow into patches of light and shadow."></p>
-</details>
 </td></tr>
 <tr><td>
-<details>
-<summary><strong>Near clouds</strong> · Wisps in front of the bolt</summary>
+<strong>Near clouds</strong> · Wisps in front of the bolt
 <p><img src="docs/layer-near.webp" alt="Dark wisps cross the bright patch just left of the bolt."></p>
-</details>
 </td></tr>
 <tr><td>
-<details>
-<summary><strong>Cloud glow</strong> · How far the light spreads</summary>
+<strong>Cloud glow</strong> · How far the light spreads
 <p><img src="docs/layer-glow.webp" alt="Without the glow only the narrow bolt lights up. With it, light fills the clouds."></p>
-</details>
 </td></tr>
 <tr><td>
-<details>
-<summary><strong>Sharp bolt</strong> · The bright line inside the glow</summary>
+<strong>Sharp bolt</strong> · The bright line inside the glow
 <p><img src="docs/layer-bolt.webp" alt="A close-up of the glow alone beside the same glow with the sharp, hooked bolt."></p>
-</details>
 </td></tr>
 <tr><td>
-<details>
-<summary><strong>Paint all cells as ASCII</strong> · From blocks of color to letters</summary>
+<strong>Paint all cells as ASCII</strong> · From blocks of color to letters
 <p><img src="docs/layer-ascii.webp" alt="A magnified section of the bolt changes from solid cells to individual characters."></p>
-</details>
 </td></tr>
 </table>
 
