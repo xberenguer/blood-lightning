@@ -32,7 +32,7 @@ One brightness value controls the whole keyboard. The banner and close-up follow
 
 ### One bolt, three different skies
 
-The left picture is a frame from the previous photo-based wallpaper. Follow the little hook at the end of the bolt. The middle and right pictures show Blood drawing that same shape in two new skies. Both times the hook has moved to the right and its bends have changed.
+The left picture is a frame from the previous photo-based wallpaper. Follow the tip of the bolt. The middle and right pictures show Blood drawing that same shape in two new skies. In both versions the tip has moved to the right and the bends have changed.
 
 | Original · photo-based | Generated A | Generated B |
 | --- | --- | --- |
@@ -47,19 +47,19 @@ The [fitting tool](tools/fit_bolts.py) follows the brightest lines in the origin
 
 **[Compare every visible bolt](https://xberenguer.github.io/blood-lightning/Traces.html#005)** · Browse all 294 bolts. Pattern 014 has six stages, bringing the total to 299 drawings.
 
-**[005 · The hook](https://xberenguer.github.io/blood-lightning/Traces.html#005)**
+**[005](https://xberenguer.github.io/blood-lightning/Traces.html#005)**
 
 This is the bolt from the three skies above. Follow its long path to the two small forks. The whole pattern takes **1,200 bytes** in memory.
 
 ![Pattern 005. Original light, 42 stored points on three paths and the reconstructed hook.](docs/trace.png)
 
-**[372 · The arch](https://xberenguer.github.io/blood-lightning/Traces.html#372)**
+**[372](https://xberenguer.github.io/blood-lightning/Traces.html#372)**
 
-Look just left of the highest bend. A short branch drops from the arch, then a gap separates it from the light below. Blood stores those sections as separate paths.
+Look just left of the highest bend. A gap separates the short branch from the light below it. Blood stores those sections as separate paths.
 
 ![Pattern 372. Four paths with 171 points preserve the arch and its gaps in 1,976 bytes.](docs/trace-372.png)
 
-**[086 · The branching strike](https://xberenguer.github.io/blood-lightning/Traces.html#086)**
+**[086](https://xberenguer.github.io/blood-lightning/Traces.html#086)**
 
 Follow the fork that runs down from the middle. Its fine branches account for many of the **26 paths** in this drawing.
 
@@ -67,7 +67,7 @@ Follow the fork that runs down from the middle. Its fine branches account for ma
 
 ### What gets lost?
 
-Look back at **005 · The hook**. With random movement turned off, the original and reconstructed outlines line up for comparison. Both versions put 188 cells above the brightness threshold of 90 out of 255. Of these, **166 are in exactly the same place**. Find the small detached orange spark at the upper left. The tracing step missed it. The sharp turn at the tip also came out smoother.
+Look back at **005**. With random movement turned off, the original and reconstructed outlines line up for comparison. Both versions put 188 cells above the brightness threshold of 90 out of 255. Of these, **166 are in exactly the same place**. Find the small detached orange spark at the upper left. The tracing step missed it. The sharp turn at the tip also came out smoother.
 
 ![Matching cells in white, original-only cells in orange, regenerated-only cells in blue](docs/overlap.png)
 
@@ -81,7 +81,7 @@ The old sky started over at 90 minutes. The new one keeps growing beyond the rig
 
 ### How the bolt lights the clouds
 
-Watch **Generated A** in slow motion. Each row removes one layer on the **left** and keeps all six on the **right**. Follow the bright hook to see how the glow, the bolt and the letters fit together.
+Watch **Generated A** in slow motion. Each row removes one layer on the **left** and keeps all six on the **right**. Follow the tip of the bolt to see how the glow and the letters fit together.
 
 <table>
 <tr><td width="960">
