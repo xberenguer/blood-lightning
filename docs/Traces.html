@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Bolt traces · Blood Lightning</title>
+<style>
+:root{color-scheme:dark;--line:#303b49;--muted:#adbccd;--blue:#8acaff;--panel:#111923}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0d1117;color:#f0f6fc;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:0 3.5vw 32px}
+a{color:var(--blue);text-underline-offset:3px}
+a:hover{text-decoration:underline}
+header,.controls,.pick,.nav,.bar,.strip,.rail,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.controls,.bar,.rail,footer{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:16px 0;margin-bottom:24px}
+header a,footer a,.nav a,.rail a{text-decoration:none}
+header a:first-child{font-weight:650;color:#f0f6fc}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(25px,3vw,34px);line-height:1.2;letter-spacing:-.02em;margin:8px 0}
+h2{font-size:18px}
+p,small,footer,.stats span,output,.count{color:var(--muted)}
+p{max-width:85ch}
+.controls{margin:23px 0 12px;gap:14px}
+button,select,.nav a{background:#17212c;border:1px solid #384859;border-radius:7px;color:#e2eaf3;font:inherit;font-size:14px;font-weight:600;padding:8px 12px;cursor:pointer;line-height:1.4}
+select{background:#142437;border-color:#4d769b;color:var(--blue)}
+button:hover:not(:disabled),.nav a:hover,.tile:hover{border-color:var(--blue);text-decoration:none;background:#192c3e}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.panels,.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+figure svg,.tile svg{display:block;width:100%;height:auto}
+figure svg{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+figcaption{padding-top:8px;font-weight:600}
+small{display:block;font-size:14px;font-weight:400}
+.stats{margin:18px 0;background:var(--panel);padding:16px;border-radius:9px;border:1px solid var(--line)}
+.stats div{display:grid;align-content:start}
+.stats b{font-size:clamp(17px,2vw,23px)}
+.stats span,footer,.count{font-size:14px}
+.stats div:last-child b,.count strong{color:var(--blue)}
+.rail{margin:23px 0 11px}
+.rail button{padding:5px 11px}
+.strip{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:7px}
+.tile{text-decoration:none;text-align:center;font-size:13px;font-weight:600;display:block;padding:4px;color:var(--muted);border-radius:7px;border:1px solid var(--line);background:#0a1018}
+.tile[aria-current]{color:var(--blue);border-color:var(--blue);background:#16283c}
+.tile svg{height:53px}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:22px}
+[hidden]{display:none!important}
+@media(max-width:850px){.strip{grid-template-columns:repeat(5,1fr)}.panels,.stats{gap:9px}.stats span,small{font-size:13px}.stats{padding:11px}}
+@media(max-width:660px){
+ body{font-size:15px}header{font-size:14px;margin-bottom:16px}.controls,.nav,.pick{gap:7px}
+ .controls{margin-top:15px}.pick{flex:1}.pick select{max-width:100%;flex:1}
+ .nav a,.nav button{font-size:13px;padding:8px}.panels{grid-template-columns:1fr;gap:16px}
+ figure{display:flex;flex-direction:column-reverse;gap:5px}
+ figcaption{padding:0}small{display:inline;margin-left:6px}
+ .stats{grid-template-columns:1fr}.stats div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+ .stats b{min-width:95px}.bar{gap:7px}.rail{gap:6px}.rail h2{font-size:16px}
+}
+</style>
+<script src="traces.js" defer></script>
+<script src="traces-data.js" defer></script>
+</head>
+<body>
+<main>
+<header><a href="index.html#trace">← Blood Lightning</a><a href="https://github.com/xberenguer/blood-lightning#what-does-blood-actually-keep">Read the guide on GitHub ↗</a></header>
+<h1>How Blood stores a bolt</h1>
+<p>The original light comes from the photo-based wallpaper. Blood saves points along each path, then draws the bolt from those numbers. Random movement is off so the two outlines line up.</p>
+<div class="controls">
+<div class="pick"><select id="patterns" aria-label="Choose a bolt and stage"></select><span class="count" id="position" aria-live="polite"></span></div>
+<div class="nav"><button id="prev" disabled>← Previous</button><button id="next" disabled>Next →</button></div>
+</div>
+<p id="status" role="status">Loading the traces…</p>
+<noscript>Enable JavaScript to browse the collection or use the three examples in the GitHub guide.</noscript>
+<section id="comparison" hidden>
+<div class="panels">
+<figure><div id="source"></div><figcaption>Original light<small>Brightness measured at each cell</small></figcaption></figure>
+<figure><div id="lines"></div><figcaption id="points"></figcaption></figure>
+<figure><div id="redraw"></div><figcaption>Drawn from the points<small>Same position and scale</small></figcaption></figure>
+</div>
+<div class="stats">
+<div><b id="pathBytes"></b><span id="pointSize"></span></div>
+<div><b id="rest"></b><span>Glow, brightness and path lengths</span></div>
+<div><b id="total"></b><span>Total in memory for this drawing</span></div>
+</div>
+<p>Each point uses six bytes. Four hold its position, one holds brightness and one holds width.</p>
+</section>
+<div class="rail"><h2>Browse the traces</h2><div class="bar"><button id="back" aria-label="Previous ten traces">←</button><span id="range" class="count"></span><button id="more" aria-label="Next ten traces">→</button></div></div>
+<nav id="strip" class="strip" aria-label="Bolt outlines"></nav>
+<footer><span>294 visible bolts · Pattern 014 has six stages, giving 299 drawings in all.</span><a href="index.html#credits">Credits</a></footer>
+</main>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = id => document.getElementById(id);
+  const traces = TRACE_DATA.map(readTrace);
+  const format = n => n.toLocaleString('en-US');
+  const title = t => 'Pattern ' + t.id.slice(0,3) + (t.stages > 1 ? ' · Stage ' + t.stage + ' of ' + t.stages : '');
+  const pick = $('patterns');
+  for (const t of traces) pick.add(new Option(title(t), t.id));
+  let active = -1, first = 0;
+  const pageSize = 10;
+  function browse(start) {
+    first = start;
+    const end = Math.min(start + pageSize, traces.length);
+    $('range').textContent = (start+1) + '–' + end + ' of ' + traces.length;
+    $('back').disabled = start === 0;
+    $('more').disabled = end === traces.length;
+    $('strip').replaceChildren();
+    for (let i=start; i<end; ++i) {
+      const t = traces[i], link = document.createElement('a');
+      link.href = '#' + t.id;
+      link.className = 'tile';
+      link.onclick = () => {
+        if (active === i) document.querySelector('.controls').scrollIntoView({block:'start'});
+      };
+      link.setAttribute('aria-label', title(t));
+      if (active === i) link.setAttribute('aria-current','true');
+      const points = t.paths.flat(), xs = points.map(p=>p[0]), ys = points.map(p=>p[1]);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      const box = [x-5,y-5,Math.max(...xs)-x+10,Math.max(...ys)-y+10];
+      const lines = t.paths.map(path => '<polyline points="' + path.map(p=>p[0]+','+p[1]).join(' ') + '" vector-effect="non-scaling-stroke"/>').join('');
+      link.innerHTML = '<svg aria-hidden="true" viewBox="' + box.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.25">' + lines + '</svg>' + t.id;
+      $('strip').append(link);
+    }
+  }
+  async function show() {
+    const id = location.hash.slice(1) || '005';
+    const index = traces.findIndex(t=>t.id===id);
+    if (index === -1) {location.replace('#005');return}
+    const t = traces[index];
+    active = index;
+    pick.value = t.id;
+    const controls = document.querySelector('.controls');
+    if (controls.getBoundingClientRect().top < 0) controls.scrollIntoView({block:'start'});
+    document.title = title(t) + ' · Bolt traces · Blood Lightning';
+    $('position').textContent = 'Drawing ' + (index+1) + ' of ' + traces.length;
+    $('prev').disabled = index === 0;
+    $('next').disabled = index === traces.length-1;
+    browse(Math.floor(index/pageSize)*pageSize);
+    try {
+      const packed = Uint8Array.from(atob(TRACE_DATA[index][4]), c => c.charCodeAt(0));
+      const decoded = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate'));
+      const maps = new Uint8Array(await new Response(decoded).arrayBuffer());
+      if (index !== active) return;
+      const panels = tracePanels(t, maps);
+      ['source','lines','redraw'].forEach((key,i) => {$(key).innerHTML = panels[i]});
+      $('points').innerHTML = t.points + ' stored points<small>' + t.paths.length + (t.paths.length===1?' traced path':' traced paths') + '</small>';
+      $('pathBytes').textContent = format(t.points*6) + ' bytes';
+      $('pointSize').textContent = t.points + ' points × 6 bytes each';
+      $('rest').textContent = '+ ' + format(t.bytes-t.points*6) + ' bytes';
+      $('total').textContent = '= ' + format(t.bytes) + ' bytes';
+      $('status').hidden = true;
+      $('comparison').hidden = false;
+    } catch (error) {
+      if (index !== active) return;
+      $('comparison').hidden = true;
+      $('status').hidden = false;
+      $('status').textContent = 'This trace could not load. Try a current version of Chrome, Safari or Firefox.';
+      console.error(error);
+    }
+  }
+  function step(n) {if (traces[active+n]) location.hash = traces[active+n].id}
+  pick.onchange = () => {location.hash = pick.value};
+  $('prev').onclick = () => step(-1);
+  $('next').onclick = () => step(1);
+  $('back').onclick = () => browse(first-pageSize);
+  $('more').onclick = () => browse(first+pageSize);
+  addEventListener('keydown', e => {
+    if (e.target === pick || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+  });
+  addEventListener('hashchange', show);
+  show();
+});
+</script>
+</body>
+</html>
