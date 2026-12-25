@@ -1,0 +1,10 @@
+Package {
+    name: "lightning"
+    entry: "lightning.main"
+    toolchain: "0.0.22"
+    src: "src"
+    ffi: Ffi {
+        symbols: ["gtk_*", "g_*", "gdk_*", "cairo_region_*", "sqrtf", "cosf", "memset", "sig*", "strlen", "strcmp", "write", "powf", "tanhf", "lzma_stream_buffer_decode", "lzma_crc32", "storm_*"]
+        linux: Link { libs: ["gtk4-layer-shell", "gtk-4", "gio-2.0", "gobject-2.0", "glib-2.0", "cairo", "m", "lzma"] }
+    }
+}

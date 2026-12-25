@@ -1,0 +1,13 @@
+namespace lightning
+
+// The native linker reserves these four arrays in zero-filled memory.
+// The browser and the stock compiler tests use their direct initializers.
+pub extern service Storage {
+    fn profiles() -> u64 = "storm_profiles"
+    fn cues() -> u64 = "storm_cues"
+    fn glow() -> u64 = "storm_glow"
+    fn meta() -> u64 = "storm_meta"
+    fn unpack(@ptr mut limit:[u64],flags:u32,alloc:u64,@ptr bytes:[u8],@ptr mut cursor:[u64],
+              length:u64,dst:u64,@ptr mut used:[u64],capacity:u64) -> i32 = "lzma_stream_buffer_decode"
+    fn crc(data:u64,n:u64,seed:u32) -> u32 = "lzma_crc32"
+}

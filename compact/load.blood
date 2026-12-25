@@ -1,0 +1,28 @@
+namespace lightning
+
+// Called once before the first seed is chosen or the keyboard is opened.
+// Discard the temporary streams immediately after reconstruction.
+pub fn load_tables() -> bool needs { Storage, Sys, std.Unsafe } {
+    let limit:[u64;1] = [8388608]
+    let cursor:[u64;1] = [0]
+    let used:[u64;1] = [0]
+    let tmp = Sys.alloc(DECODE_BYTES)
+    defer { Sys.free(tmp) }
+    // LZMA_CONCATENATED reads all six streams and verifies each checksum.
+    if Storage.unpack(mut limit,8,0,PACKED,mut cursor,PACKED.len(),tmp,mut used,DECODE_BYTES)!=0 ||
+       used[0]!=DECODE_BYTES || cursor[0]!=PACKED.len() { return false }
+    let profiles=std.ffi.MutPtr.from_raw<u8>(Storage.profiles())
+    let cues=std.ffi.MutPtr.from_raw<u8>(Storage.cues())
+    let glow=std.ffi.MutPtr.from_raw<u8>(Storage.glow())
+    let meta=std.ffi.MutPtr.from_raw<u8>(Storage.meta())
+    let stream=std.ffi.MutPtr.from_raw<u8>(tmp)
+    for i in 0..780u64 {
+        for j in 0..9u64 { meta.write_at(i*9+j,stream.read_at(j*780+i)) }
+    }
+    if Storage.crc(meta.raw(),7020,0)!=META_CRC { return false }
+    if !unpack_bolts(std.ffi.MutPtr.from_raw<u8>(tmp+7020),TIMING_START-7020,profiles) ||
+       !unpack_timing(std.ffi.MutPtr.from_raw<u8>(tmp+TIMING_START),cues,glow) { return false }
+    Storage.crc(profiles.raw(),602686,0)==BOLT_CRC &&
+    Storage.crc(cues.raw(),289380,0)==CUE_CRC &&
+    Storage.crc(glow.raw(),73872,0)==GLOW_CRC
+}

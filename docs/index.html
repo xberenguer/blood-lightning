@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Blood Lightning · Procedural ASCII wallpaper</title>
+<link rel="stylesheet" href="guide.css">
+<script defer src="source.js"></script>
+<script defer src="render.js"></script>
+<script defer src="guide.js"></script>
+</head><body>
+<header><div class="nav"><a href="#top" class="repo"><svg width="19" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="1.5" width="15" height="17" rx="2"/><path d="M2 15h15M6 5h7M6 8h4"/></svg><b>blood-lightning</b></a><span class="right"><button id="files">View source</button></span></div></header>
+<main id="top">
+<nav><a href="#preview">Preview</a><a href="#making">Visual guide</a><a href="#gallery">Gallery</a><a href="#blood">Blood code</a><a href="#size">Size</a><a href="#build">Build</a><a href="#checks">Tests</a></nav>
+<div class="between note"><span>Flashing light · animated previews</span><button id="pause" aria-pressed="false">Pause motion</button></div>
+<h1><img class="motion" width="1200" height="500" src="hero.webp" alt="Blood Lightning · seed → lightning → ASCII"></h1>
+<p class="intro">A living ASCII wallpaper written in <strong>Blood</strong>. Clouds drift left across 121,856 fixed characters. Every flash lights the sky and the keyboard from the same clock.</p>
+<p>Tested on a <strong>13-inch M4 MacBook Air</strong> running <strong>Omarchy</strong> with Hyprland on ARM64 Linux. <a href="#build">Wayland requirements and setup ↓</a></p>
+<section id="preview">
+<div class="two">
+<figure><a href="quiet.png" target="_blank"><img width="2560" height="1664" src="quiet.png" alt="Unlit cloud banks, seed 340"></a><figcaption>Quiet · 0 ms <a href="quiet.png" target="_blank">Full PNG ↗</a></figcaption></figure>
+<figure><a href="peak.png" target="_blank"><img width="2560" height="1664" src="peak.png" alt="Peak of the first strike, seed 340"></a><figcaption>Peak · 217 ms <a href="peak.png" target="_blank">Full PNG ↗</a></figcaption></figure>
+</div>
+<p class="muted">Both stills are 2560 × 1664. Open either one to zoom in or save the exact pixels drawn by Blood.</p>
+<div class="between"><h3>One flash in motion</h3><a href="flash.webp" target="_blank">1360 × 884 ↗</a></div>
+<img class="motion" width="1360" height="884" loading="lazy" src="flash.webp" alt="The first flash of seed 340 rises and fades">
+<p class="muted">The first strike of one generated storm. The flash lasts 833 ms. This four-second preview holds the quiet frame between repeats.</p>
+<h2>The keyboard follows the sky</h2>
+<img class="motion" width="948" height="446" loading="lazy" src="keys.webp" alt="A MacBook keyboard backlight brightens with three generated strikes">
+<p>One brightness value controls the whole backlight. This 12-second illustration cuts between three separate storms. That’s why the sky changes between flashes. During normal playback the clouds drift continuously. Your browser leaves the hardware alone.</p>
+</section>
+<section id="making">
+<div class="eyebrow">How the storm was made</div>
+<h2>One bolt, three different skies</h2>
+<p class="lead">The first picture comes from the photo-based wallpaper. We traced the small, hooked bolt in that picture. The next two pictures show what happens when Blood draws that bolt again in fresh clouds.</p>
+<div id="triptych" class="three">
+<figure><figcaption><strong>Original</strong>Photo-based wallpaper</figcaption><a target="_blank" href="source-2035.webp"><img src="source-2035.webp" width="1280" height="832" alt="Original photo-based strike from the full-detail wallpaper" data-dark="source-2018.webp"></a></figure>
+<figure><figcaption><strong>Generated A</strong>First run</figcaption><a target="_blank" href="sky-340-peak.webp"><img src="sky-340-peak.webp" width="1280" height="832" alt="Generated version in the first run" data-dark="sky-340-quiet.webp"></a></figure>
+<figure><figcaption><strong>Generated B</strong>Second run</figcaption><a target="_blank" href="sky-9271-peak.webp"><img src="sky-9271-peak.webp" width="1280" height="832" alt="Generated version in the second run" data-dark="sky-9271-quiet.webp"></a></figure>
+</div>
+<div class="between compact"><div class="choices"><button id="dark" aria-pressed="false">Before the flash</button><button aria-pressed="true" id="lit">During the flash</button></div><span class="note">Open any image to see it larger.</span></div>
+<p>Look for the hook at the end of the bolt. It starts on the left in the original. Both generated versions flip it to the right, with slightly different bends. Each has its own sky.</p>
+<p class="note">The same shape appears in both runs. Its number in the source collection is 005.</p>
+</section>
+<p id="status" role="status" class="note">Preparing the interactive examples…</p>
+<noscript>Open the illustrated README to follow this guide without JavaScript.</noscript>
+<section class="story" id="trace">
+<div class="eyebrow">From a picture to a path</div>
+<h2>What does Blood actually keep?</h2>
+<p>The old wallpaper stored a grid of brightness values for every strike. To make the new one, a tool followed the brightest connected lines and marked their bends. Blood only needs 42 points to describe this bolt.</p>
+<div class="three strip" id="pathway">
+<figure><canvas id="raw"></canvas><figcaption><strong>Original light</strong>Zoomed in on the bolt</figcaption></figure>
+<figure><canvas id="points"></canvas><figcaption><strong>42 stored points</strong>One main path and two small forks</figcaption></figure>
+<figure><canvas id="aligned"></canvas><figcaption><strong>Drawn from the points</strong>Random movement turned off</figcaption></figure>
+</div>
+<div class="ledger"><div><strong>252 bytes</strong><span>42 points × 6 bytes each</span></div><b>+</b><div><strong>948 bytes</strong><span>Glow, brightness and path lengths</span></div><b>=</b><div><strong>1,200 bytes</strong><span>One unpacked pattern</span></div></div>
+<p>Each point stores a position, width and brightness. Blood joins the points, adds small bends and spreads light into the clouds. The byte counts show the pattern in memory. The executable packs the patterns together. The trade-off is visible at the tips.</p>
+</section>
+<section class="story" id="loss">
+<div class="split">
+<div><div class="eyebrow">A closer look</div><h2>What gets lost?</h2>
+<p>Here the bolt stays in the same place so we can compare the two outlines. Both have 188 bright cells. <strong>166 line up exactly.</strong> The orange cells show where the reference reaches farther. Blue shows where the redraw extends past it.</p>
+<p>Look at the little orange spark in the upper left. The tracing step missed that detached piece of light. The main bend survived, but the tip is smoother.</p></div>
+<figure><canvas id="overlap"></canvas><figcaption class="legend"><span>● Both</span><span class="gold">● Original only</span><span class="azure">● Redraw only</span></figcaption></figure>
+</div>
+<div class="between compact"><div class="choices"><button id="both" aria-pressed="true">Compare</button><button id="onlyOrig" aria-pressed="false">Original</button><button id="onlyDraw" aria-pressed="false">Redraw</button></div><span class="note">Bright cells are above 90 on a 0–255 scale.</span></div>
+</section>
+<section class="story" id="air">
+<div class="eyebrow">A fresh sky</div><h2>Where do the clouds come from?</h2>
+<p>Blood starts with a number called a <strong>seed</strong>. The same seed gives you the same sky in this version. Change it and the cloud banks, gaps and fine wisps form in different places.</p>
+<div class="three" id="clouds"></div>
+<p class="note">The three cloud layers at launch. Each has extra contrast here so you can see its texture.</p>
+<div class="split studio"><figure><canvas id="sky" aria-label="Generated sky"></canvas><figcaption><span id="seedLabel"></span><button id="exportFirst">Save full PNG ↓</button></figcaption></figure>
+<div><h3>Make a sky</h3><form id="seedForm"><label for="seed">Seed</label><div class="entry"><input id="seed" type="number" min="0" max="4294967295" value="340" required><button class="blue">Generate</button></div></form>
+<button id="random">Random seed</button> <button id="reset">Reset</button>
+<div id="sampleChoice" class="choices"><button id="quietView" aria-pressed="true">Clouds only</button><button id="litView" aria-pressed="false">First flash</button></div><div id="driftControls"><div class="between scrubLabel"><label for="drift">Move through time</label><output id="driftTime">0 min</output></div>
+<input type="range" min="0" max="5400" step="1" value="0" id="drift">
+<div class="between note"><span>Launch</span><span>45 min</span><span>90 min</span></div></div><p id="firstDetail" hidden></p>
+<p class="note">Try a different number or drag through time.</p>
+</div></div>
+<p>The layers drift left at slightly different speeds. Each takes 13 to 17 seconds to move one character. The old sky started over at 90 minutes. Now Blood keeps generating new clouds off the right edge.</p>
+</section>
+<section class="story" id="mix">
+<div class="eyebrow">Back to the first generated sky</div><h2>How the bolt lights the clouds</h2>
+<p>Blood gives the bolt a soft glow that spreads through the clouds and a sharp line that follows the path. Both feed the same grid of characters. The three pictures below show how they fit together.</p>
+<div class="three" id="maps"></div>
+<div class="stack"><div id="switches"></div><figure><canvas id="stack" aria-label="Generated A with the selected layers enabled"></canvas><figcaption><span id="result"></span><button id="save">Save full PNG ↓</button></figcaption></figure></div>
+<div class="between note compact"><span>Switch off the final pass to see the colors before Blood draws the letters.</span><button id="all">Reset layers</button></div>
+</section>
+<section class="story" id="letter">
+<div class="eyebrow">Under the magnifier</div><h2>Even the bolt is made of letters</h2>
+<p>Follow the outlined <strong>B</strong> while the strike brightens. Its strokes stay in place. The color of each stroke changes, and so does the space around it. In deep shadow the strokes can fade out completely.</p>
+<div class="inspect"><figure><canvas id="pick" tabindex="0" aria-label="Choose a letter with the pointer or arrow keys"></canvas><figcaption>Pick a spot in the sky</figcaption></figure><div><div class="two" id="zoom"></div><p id="cell" class="note"></p></div><figure><canvas id="glyph" width="5" height="7"></canvas><figcaption id="glyphTitle"></figcaption></figure></div>
+<div class="between"><strong id="pixels"></strong><button id="findB">Return to B</button></div><div id="alphabet" aria-label="Find a character"></div>
+<p class="note">These are all 94 characters. The two color codes under each close-up give the stroke color first, then the background.</p>
+</section>
+<section class="story" id="light">
+<div class="eyebrow">The keyboard</div><h2>One flash, three brightness curves</h2>
+<p>In this strike the keyboard is brightest after 250 milliseconds. The bolt reaches full strength 50 milliseconds later. Drag through the flash to see how the light moves between the sky and the keys.</p>
+<div class="two focus"><canvas id="pulse"></canvas><div class="control"><h3>Backlight level</h3><div id="led" aria-hidden="true"></div><div class="between note"><strong id="ledValue"></strong><span>One level for the whole keyboard</span></div></div></div>
+<div class="chart"><div class="between"><b id="tick"></b><div id="levels"></div></div><svg id="chart" viewBox="0 0 900 155" aria-label="Separate glow, bolt and keyboard brightness"></svg><input aria-label="Time into this flash" type="range" id="age" min="0" max="53" value="18"><div class="between note"><span>0 ms</span><span>60 samples per second</span><span>883 ms</span></div></div>
+<div id="phases" class="four"></div>
+<p class="note">The diagram shows the brightness the wallpaper requests. The device and display can take different amounts of time to respond.</p>
+</section>
+<section class="story" id="sequence"><div class="eyebrow">The next flash</div>
+<h2>What repeats, and what changes?</h2>
+<p>The wallpaper draws from <strong>780 patterns</strong> measured in the original storm. There are 294 with a visible bolt and 486 that light the clouds from inside. Blood picks when the next one arrives, avoids recent patterns and changes the shape and position as it draws.</p>
+<div class="three" id="kindsView"></div>
+<p>A familiar fork can come back later in a different sky. Most bolts hold still as they fade. One unusual strike passes through six different shapes, as shown below.</p>
+<div class="three" id="six"></div>
+<p class="note">Six stages of the same flash. Blood prepares them together so the bolt stays in the same part of the sky.</p>
+</section>
+<section id="gallery"><div class="between"><h2>The first 24 flashes</h2><a href="Gallery.html" target="_blank">Open gallery ↗</a></div>
+<p>These are consecutive flashes from one storm, starting with the bolt at the top of this page. Each time is measured from the start of the run. Select a flash to move through it and watch the light change.</p>
+<iframe title="The first 24 flashes in one storm" id="catalog" loading="lazy" src="Gallery.html?inline"></iframe></section>
+<section id="blood" class="reading"><div class="eyebrow">Engineering notes &nbsp; / &nbsp; Blood 0.0.22</div>
+<h2 id="tour">Read one flash in Blood</h2>
+<p><strong>How can the wallpaper keep a branch still, change its brightness 60 times a second and keep the keyboard in step?</strong> Blood separates three jobs. The scheduler chooses an event, the renderer builds its shape once and a clock samples the light curves. A dropped frame can skip a sample without stretching the rest of the flash. <a href="src/window.blood#L83-L103">The main loop</a> reads elapsed microseconds from a monotonic clock. It can wait up to four ticks between frames in a quiet sky.</p>
+<p>Start at the point where the screen and keyboard meet. Each excerpt links to its exact lines in the source.</p>
+<p><a href="src/window.blood#L114-L119">window.blood · lines 114–119</a></p>
+<pre><code class="language-blood">        <span class="kw">let</span> flash = <span class="fn">event_cue</span>(storm,tick)
+        <span class="kw">if</span> frame!=<span class="lit">0</span> { <span class="fn">present_frame</span>(pic,c,a,tick,flash) }
+        <span class="kw">if</span> !<span class="fn">sync</span>(<span class="kw">mut</span> k,flash.keys) {
+            <span class="fn">warn</span>(<span class="lit">b&quot;Keyboard write failed. Stopping.\n&quot;</span>)
+            <span class="kw">return</span> <span class="lit">1</span>
+        }
+</code></pre>
+<p><code>flash</code> is one value. The renderer receives it by value and the keyboard receives its <code>keys</code> field. The first frame has already been presented before the loop begins. The first generated example in the visual guide is flash 280 in the storm that starts with seed 340. The same pattern appears as flash 197 with seed 9271. Its record in the original collection is 005. The two counters tell us when it appeared, while the source number tells us which pattern it used.</p>
+<table>
+<thead>
+<tr>
+<th>Moment</th>
+<th align="right">Tick since launch</th>
+<th align="right">Time into flash</th>
+<th align="right">Glow</th>
+<th align="right">Channel</th>
+<th align="right">Keys</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Start</td>
+<td align="right">116,325</td>
+<td align="right">0 ms</td>
+<td align="right">1</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>Rising</td>
+<td align="right">116,335</td>
+<td align="right">167 ms</td>
+<td align="right">49</td>
+<td align="right">42</td>
+<td align="right">75</td>
+</tr>
+<tr>
+<td>Brightest keys</td>
+<td align="right">116,340</td>
+<td align="right">250 ms</td>
+<td align="right">139</td>
+<td align="right">224</td>
+<td align="right">196</td>
+</tr>
+<tr>
+<td>Guide still</td>
+<td align="right">116,342</td>
+<td align="right">283 ms</td>
+<td align="right">132</td>
+<td align="right">247</td>
+<td align="right">186</td>
+</tr>
+<tr>
+<td>Brightest bolt</td>
+<td align="right">116,343</td>
+<td align="right">300 ms</td>
+<td align="right">126</td>
+<td align="right">252</td>
+<td align="right">177</td>
+</tr>
+<tr>
+<td>Fading</td>
+<td align="right">116,354</td>
+<td align="right">483 ms</td>
+<td align="right">46</td>
+<td align="right">55</td>
+<td align="right">73</td>
+</tr>
+</tbody></table>
+<p>These are three commands on a 0–255 scale. The screen also depends on the cloud field, palette and glyph under each sample. The physical LED has its own response time.</p>
+<h3>1. Find the boundary between calculation and I/O</h3>
+<p><a href="src/assets.blood#L13-L19">assets.blood · lines 13–19</a></p>
+<pre><code class="language-blood">@<span class="fn">derive</span>(<span class="ty">Copy</span>)
+<span class="kw">pub</span> <span class="kw">struct</span> <span class="ty">Cue</span> { exposure:<span class="ty">u64</span>, sky:<span class="ty">u8</span>, bolt:<span class="ty">u8</span>, keys:<span class="ty">u8</span> }
+
+@<span class="fn">derive</span>(<span class="ty">Copy</span>)
+<span class="kw">pub</span> <span class="kw">struct</span> <span class="ty">ArtData</span> {
+    plane:std.ffi.<span class="ty">Ptr</span>&lt;<span class="ty">u8</span>&gt;, glow:std.ffi.<span class="ty">MutPtr</span>&lt;<span class="ty">u8</span>&gt;, bolt:std.ffi.<span class="ty">MutPtr</span>&lt;<span class="ty">u8</span>&gt;, seed:<span class="ty">u64</span>
+}
+</code></pre>
+<p>A <code>Cue</code> is small enough to copy. <code>exposure</code> selects the active stage, with zero for a quiet sky. The other three fields carry brightness. <code>ArtData</code> also derives <code>Copy</code>, but copying it copies pointer values. All those views still refer to the same buffers.</p>
+<p><a href="src/main.blood#L53-L66">main.blood · lines 53–66</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">main</span>() -&gt; <span class="ty">u8</span> {
+    <span class="kw">provide</span> { <span class="ty">Storage</span>, <span class="ty">Sys</span>, <span class="ty">Gtk</span>, <span class="ty">Bus</span>, std.<span class="ty">Unsafe</span> } {
+        <span class="kw">let</span> set:[<span class="ty">u64</span>;<span class="lit">16</span>] = [<span class="ty">STOP</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>,<span class="lit">0</span>]
+        <span class="kw">if</span> <span class="ty">Sys</span>.<span class="fn">block</span>(<span class="lit">0</span>,set,<span class="lit">0</span>)!=<span class="lit">0</span> { <span class="kw">return</span> <span class="lit">1</span> }
+        <span class="kw">let</span> request = <span class="fn">mode</span>()
+        <span class="kw">if</span> request&gt;<span class="lit">1</span> { <span class="fn">warn</span>(<span class="lit">b&quot;Usage: blood-lightning [preview|wallpaper]\n&quot;</span>); <span class="kw">return</span> <span class="lit">2</span> }
+        <span class="kw">if</span> !<span class="fn">load_tables</span>() { <span class="fn">warn</span>(<span class="lit">b&quot;Could not restore storm data.\n&quot;</span>); <span class="kw">return</span> <span class="lit">1</span> }
+        <span class="kw">let</span> data = <span class="fn">open_sky</span>(<span class="fn">launch_seed</span>())
+        <span class="kw">defer</span> { <span class="fn">close_sky</span>(data) }
+        <span class="kw">let</span> c = <span class="fn">canvas</span>()
+        <span class="kw">defer</span> { <span class="fn">close_canvas</span>(c) }
+        <span class="kw">return</span> <span class="fn">play</span>(data,c,request==<span class="lit">1</span>)
+    }
+}
+</code></pre>
+<p>Read <code>provide</code> together with <code>needs</code> in the functions below. The entry point supplies storage, operating system, display and bus services. It also allows unsafe memory operations. <a href="src/weather.blood#L119-L134">event_cue</a> takes an event and a tick and needs no operating-system service. This makes a timing test possible without opening a window.</p>
+<p><code>defer</code> registers cleanup as each resource is acquired. The <a href="src/assets.blood#L46-L53">stage view</a> offsets the pointers into the parent allocation. Freeing every view would free shared storage more than once. The code keeps the owning value in <code>main</code> and releases it there. Explicit service requirements help you locate the low-level operations. The programmer still has to check lifetimes and offsets.</p>
+<h3>2. Keep randomness out of the drawing loop</h3>
+<p><a href="src/assets.blood#L21-L32">assets.blood · lines 21–32</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">launch_seed</span>() -&gt; <span class="ty">u64</span> <span class="kw">needs</span> { <span class="ty">Sys</span> } {
+    (<span class="ty">Sys</span>.<span class="fn">random</span>(<span class="lit">0</span>,<span class="lit">2147483647</span>).<span class="fn">to_u64</span>()&lt;&lt;<span class="lit">32</span>) | <span class="ty">Sys</span>.<span class="fn">random</span>(<span class="lit">0</span>,<span class="lit">2147483647</span>).<span class="fn">to_u64</span>()
+}
+
+<span class="com">// Odd stride in a 64-bit space. No lookup in a repeating event list.</span>
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">event_seed</span>(seed:<span class="ty">u64</span>,ordinal:<span class="ty">u64</span>) -&gt; <span class="ty">u64</span> {
+    <span class="kw">let</span> step = ordinal.<span class="fn">wrapping_mul</span>(<span class="lit">11400714819323198485u64</span>)
+    <span class="kw">let</span> a = seed.<span class="fn">wrapping_add</span>(step)
+    <span class="kw">let</span> b = (a^(a&gt;&gt;<span class="lit">30</span>)).<span class="fn">wrapping_mul</span>(<span class="lit">13787848793156543929u64</span>)
+    <span class="kw">let</span> c = (b^(b&gt;&gt;<span class="lit">27</span>)).<span class="fn">wrapping_mul</span>(<span class="lit">10723151780598845931u64</span>)
+    c^(c&gt;&gt;<span class="lit">31</span>)
+}
+</code></pre>
+<p>The system supplies a launch seed once. The event ordinal gives each flash a separate, reproducible seed. The <code>u64</code> operations explicitly wrap at the word boundary. If GTK presents fewer frames, the next event still gets the same ordinal. The <a href="src/letters.blood#L75-L99">fixed letter layout</a> uses a separate stream with seed 230717.</p>
+<p><a href="src/weather.blood#L44-L89">Weather selection</a> keeps the previous four flash types, a count of short gaps and a bit mask for the 26 measured gaps. It avoids reusing a gap while eligible unused gaps remain. After four consecutive cloud-only flashes, the next event must be a visible bolt. The first flash leaves at least three quiet seconds after launch.</p>
+<p><a href="src/assets.blood#L92-L109">assets.blood · lines 92–109</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">schedule</span>(e:<span class="ty">Event</span>,<span class="kw">mut</span> h:<span class="ty">History</span>) -&gt; <span class="ty">Event</span> <span class="kw">needs</span> { std.<span class="ty">Unsafe</span> } {
+    <span class="kw">let</span> first=<span class="kw">if</span> e.visible { <span class="lit">486u64</span> } <span class="kw">else</span> { <span class="lit">0u64</span> }
+    <span class="kw">let</span> size=<span class="kw">if</span> e.visible { <span class="lit">294u64</span> } <span class="kw">else</span> { <span class="lit">486u64</span> }
+    <span class="kw">let</span> cooldown=<span class="kw">if</span> e.visible { <span class="lit">270u64</span> } <span class="kw">else</span> { <span class="lit">446u64</span> }
+    <span class="kw">let</span> count=<span class="kw">if</span> e.visible { h.visible } <span class="kw">else</span> { h.clouds }
+    <span class="kw">let</span> slot=e.profile.<span class="fn">to_u64</span>()
+    <span class="kw">if</span> h.until.<span class="fn">read_at</span>(slot)&gt;count {
+        <span class="kw">let</span> rank=<span class="fn">event_seed</span>(e.seed,<span class="lit">601</span>)%(size-std.num.<span class="fn">min</span>(cooldown,count))
+        <span class="kw">for</span> index <span class="kw">in</span> first..(first+size) {
+            <span class="kw">if</span> h.until.<span class="fn">read_at</span>(index)&gt;count { <span class="kw">continue</span> }
+            <span class="kw">if</span> rank==<span class="lit">0</span> { slot=index; <span class="kw">break</span> }
+            rank-=<span class="lit">1</span>
+        }
+    }
+    h.until.<span class="fn">write_at</span>(slot,count+cooldown+<span class="lit">1</span>)
+    <span class="kw">if</span> e.visible { h.visible+=<span class="lit">1</span> } <span class="kw">else</span> { h.clouds+=<span class="lit">1</span> }
+    <span class="kw">if</span> slot==e.profile.<span class="fn">to_u64</span>() { e } <span class="kw">else</span> { <span class="fn">with_profile</span>(e,slot) }
+}
+</code></pre>
+<p><code>mut h</code> is visible at both the declaration and the <a href="src/window.blood#L97-L104">call site</a>. The scheduler updates one history in place. A cloud flash advances only the cloud counter. A visible flash advances only the bolt counter. After the histories fill, 24 bolt families and 40 cloud families are eligible at each respective draw.</p>
+<p>If a candidate is too recent, <a href="src/weather.blood#L34-L42">with_profile</a> replaces the whole profile. Taking only a new branch shape could pair a faint cloud flash with the keyboard pulse of an intense bolt. The family number can return later. Its surroundings, placement and smaller bends can change.</p>
+<h3>3. Move the sky without a wrap seam</h3>
+<p><a href="src/sky.blood#L5-L14">sky.blood · lines 5–14</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">phase</span>(tick:<span class="ty">u64</span>, width:<span class="ty">u64</span>) -&gt; <span class="ty">f64</span> {
+    (tick/<span class="ty">PAGE_TICKS</span>).<span class="fn">to_f64</span>()*width.<span class="fn">to_f64</span>()+(tick%<span class="ty">PAGE_TICKS</span>).<span class="fn">to_f64</span>()*width.<span class="fn">to_f64</span>()/<span class="lit">324000</span>.<span class="lit">0</span>
+}
+
+@<span class="fn">derive</span>(<span class="ty">Copy</span>)
+<span class="kw">pub</span> <span class="kw">struct</span> <span class="ty">Sample</span> { left:<span class="ty">u64</span>, right:<span class="ty">u64</span>, weight:<span class="ty">f32</span> }
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">column</span>(i:<span class="ty">u64</span>,width:<span class="ty">u64</span>) -&gt; <span class="ty">u64</span> {
+    ((i/width)%<span class="lit">4</span>)*<span class="ty">PAGE_BYTES</span> + i%width
+}
+</code></pre>
+<p>At 60 Hz, 90 minutes is 324,000 ticks. For the first layer, the last tick of a section samples just short of column 673. The next tick samples column 673, which is the first column of the next generated section. The quotient carries the distance forward. The <strong>storage address</strong> cycles through four slots.</p>
+<p><a href="src/clouds.blood#L40-L44">clouds.blood · lines 40–44</a></p>
+<pre><code class="language-blood"><span class="kw">priv</span> <span class="kw">fn</span> <span class="fn">cloud_spline</span>(a:<span class="ty">f32</span>,b:<span class="ty">f32</span>,c:<span class="ty">f32</span>,d:<span class="ty">f32</span>,t:<span class="ty">f32</span>) -&gt; <span class="ty">f32</span> {
+    <span class="kw">let</span> l = a-<span class="lit">2</span>.<span class="lit">0</span>*b+c
+    <span class="kw">let</span> r = b-<span class="lit">2</span>.<span class="lit">0</span>*c+d
+    b+l*(<span class="lit">1</span>.<span class="lit">0</span>/<span class="lit">6</span>.<span class="lit">0</span>)+t*(<span class="lit">0</span>.<span class="lit">5</span>*(c-a)+t*(<span class="lit">0</span>.<span class="lit">5</span>*l+t*((r-l)*(<span class="lit">1</span>.<span class="lit">0</span>/<span class="lit">6</span>.<span class="lit">0</span>))))
+}
+</code></pre>
+<p>The four inputs are adjacent noise samples. The cubic curve uses shared neighbors across a section boundary. Blood evaluates six scales of this texture, then shapes them into <a href="src/clouds.blood#L140-L192">stratus, scud and shelf</a>. Each 2048-byte row holds 673 + 594 + 774 samples and seven unused bytes.</p>
+<p><a href="src/sky.blood#L16-L25">Sampling</a> advances 1.875 source samples per character. For stratus, <code>5400 × 1.875 / 673</code> gives 15.04 seconds per character. The display samples farther to the right as time advances, so features drift left. <a href="src/window.blood#L105-L113">The cache</a> refreshes ahead during quiet intervals and catches up after a long suspension.</p>
+<h3>4. Turn fitted data into new light</h3>
+<p><a href="src/assets.blood#L57-L66">assets.blood · lines 57–66</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">prepare</span>(a:<span class="ty">ArtData</span>,e:<span class="ty">Event</span>) <span class="kw">needs</span> { <span class="ty">Sys</span>, std.<span class="ty">Unsafe</span> } {
+    <span class="kw">let</span> n=<span class="fn">stage_count</span>(e)
+    <span class="kw">let</span> _ = <span class="ty">Sys</span>.<span class="fn">clear</span>(a.bolt.<span class="fn">raw</span>(),<span class="lit">0</span>,<span class="ty">CELLS</span>*n)
+    <span class="kw">if</span> e.visible {
+        <span class="kw">for</span> i <span class="kw">in</span> <span class="lit">0</span>..n {
+            <span class="kw">let</span> view=<span class="fn">light_at</span>(a,i+<span class="lit">1</span>)
+            <span class="fn">discharge</span>(view.glow,view.bolt,e.seed,e.field.<span class="fn">to_u64</span>()+i)
+        }
+    } <span class="kw">else</span> { <span class="fn">diffuse</span>(a.glow,e.seed,e.field.<span class="fn">to_u64</span>()) }
+}
+</code></pre>
+<p><code>0..n</code> visits every stage once. <a href="src/assets.blood#L47-L53">light_at</a> selects a slice of two six-stage buffers. Both maps contain one byte per cell. Clearing the channel before a diffuse event prevents an old branch from leaking into the next cloud flash.</p>
+<p><a href="src/bolts.blood#L285-L293">bolts.blood · lines 285–293</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">discharge</span>(glow:std.ffi.<span class="ty">MutPtr</span>&lt;<span class="ty">u8</span>&gt;,bolt:std.ffi.<span class="ty">MutPtr</span>&lt;<span class="ty">u8</span>&gt;,seed:<span class="ty">u64</span>,family:<span class="ty">u64</span>) <span class="kw">needs</span> { <span class="ty">Sys</span>, std.<span class="ty">Unsafe</span> } {
+    <span class="kw">let</span> i = family*<span class="lit">4</span>
+    <span class="kw">let</span> base = <span class="fn">word</span>(i)+<span class="lit">65536</span>*<span class="fn">word</span>(i+<span class="lit">2</span>)
+    <span class="kw">let</span> shape = <span class="ty">Shape</span> { seed, base, flip:<span class="kw">if</span> (seed&amp;<span class="lit">1024</span>)==<span class="lit">0</span> { <span class="lit">1</span>.<span class="lit">0</span> } <span class="kw">else</span> { -<span class="lit">1</span>.<span class="lit">0</span> },
+        scale:<span class="lit">1</span>.<span class="lit">0</span>+<span class="lit">0</span>.<span class="lit">045</span>*<span class="fn">jitter</span>(seed,<span class="lit">444</span>), dx:<span class="lit">14</span>.<span class="lit">0</span>*<span class="fn">jitter</span>(seed,<span class="lit">445</span>), dy:<span class="lit">8</span>.<span class="lit">0</span>*<span class="fn">jitter</span>(seed,<span class="lit">446</span>) }
+    <span class="fn">strike</span>(shape,bolt)
+    <span class="fn">expose</span>(shape,bolt)
+    <span class="fn">spread</span>(glow,bolt,shape)
+}
+</code></pre>
+<p><strong>Visible lightning.</strong> The fitter follows bright connected paths in the reference maps and stores 52,528 points across 299 channel models. <a href="src/bolts.blood#L33-L49">point</a> reads a six-byte record with two coordinates in 1/32-cell units, intensity and width. A shared transform moves the whole fork. <a href="src/bolts.blood#L51-L105">Subdivision and rasterization</a> add smaller bends and combine overlapping coverage by maximum, which avoids bright beads at joints.</p>
+<p><code>expose</code> adjusts the distribution of channel intensities. <code>spread</code> combines a broad cosine reconstruction with local light scattered from the new path. The soft light can extend well outside the stroke. One family needs six stages, so 294 visible families account for 299 channel models.</p>
+<p><strong>In-cloud lightning.</strong> <a href="src/diffuse.blood#L26-L62">diffuse</a> reads 152 unpacked bytes per family. It chooses a related profile, varies the coefficients of a smooth surface, then reconstructs a field with local detail. A diffuse flash can still send a strong pulse to the keyboard.</p>
+<p><strong>How to check the 1,200-byte example.</strong> In <a href="src/bolts.blood#L131-L147">the path reader</a>, the first path begins 940 bytes into the record. Pattern 005 is visible model 3, counting from zero. Its record begins at byte 10,166 in <code>data/bolts.bin</code>. The path lengths are 34, 4 and 4. The three length words and the terminating zero take another eight bytes. That leaves 252 bytes for 42 positions, widths and intensities. The shared offset table, timing, glyphs and renderer are separate.</p>
+<pre><code class="language-sh">python - &lt;&lt;&#39;PYCODE&#39;
+from pathlib import Path
+from struct import unpack_from
+
+data = Path(&quot;data/bolts.bin&quot;).read_bytes()
+start, end = unpack_from(&quot;&lt;II&quot;, data, 3 * 4)
+cursor = start + 940
+paths = []
+while True:
+    count, = unpack_from(&quot;&lt;H&quot;, data, cursor)
+    cursor += 2
+    if count == 0:
+        break
+    paths.append(count)
+    cursor += count * 6
+assert cursor == end
+print(paths, end - start)
+PYCODE
+</code></pre>
+<p><a href="tools/fit_bolts.py">The fitter</a> extracts these paths offline. The native wallpaper uses the fitted data. No training runs on the desktop. The original and aligned light maps in the guide are comparison assets only. Its 166 matching bright cells give an overlap of 88.3% for this example. The average across all 299 channel maps is 85.2%.</p>
+<h3>5. Sample brightness without making the branch flicker</h3>
+<p><a href="src/weather.blood#L119-L134">weather.blood · lines 119–134</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">event_cue</span>(e:<span class="ty">Event</span>,tick:<span class="ty">u64</span>) -&gt; <span class="ty">Cue</span> {
+    <span class="kw">if</span> tick&lt;e.start || tick-e.start&gt;=e.duration {
+        <span class="kw">return</span> <span class="ty">Cue</span> { exposure:<span class="lit">0</span>,sky:<span class="lit">0</span>,bolt:<span class="lit">0</span>,keys:<span class="lit">0</span> }
+    }
+    <span class="kw">let</span> age=tick-e.start
+    <span class="kw">let</span> bucket=<span class="lit">2</span>*(e.duration+(<span class="kw">if</span> e.visible { <span class="lit">73u64</span> } <span class="kw">else</span> { <span class="lit">0u64</span> }))
+    <span class="kw">let</span> base=<span class="ty">BASE</span>[bucket].<span class="fn">to_u64</span>()+<span class="lit">256</span>*<span class="ty">BASE</span>[bucket+<span class="lit">1</span>].<span class="fn">to_u64</span>()
+    <span class="kw">let</span> i=<span class="lit">7</span>*(base+e.duration*e.shape.<span class="fn">to_u64</span>()+age)
+    <span class="kw">let</span> shift=<span class="kw">if</span> age&lt;e.rise { e.attack.<span class="fn">to_u64</span>() } <span class="kw">else</span> { e.decay.<span class="fn">to_u64</span>() }
+    <span class="kw">let</span> amount=<span class="kw">if</span> shift&lt;<span class="lit">256</span> { <span class="lit">256</span>-shift } <span class="kw">else</span> { shift-<span class="lit">256</span> }
+    <span class="kw">let</span> f=(amount*<span class="ty">CUES</span>[i+<span class="lit">3</span>].<span class="fn">to_u64</span>()+<span class="lit">127</span>)/<span class="lit">255</span>
+    <span class="kw">if</span> f==<span class="lit">0</span> { <span class="kw">return</span> <span class="ty">Cue</span> { exposure:<span class="fn">stage_at</span>(e,age),sky:<span class="ty">CUES</span>[i],bolt:<span class="ty">CUES</span>[i+<span class="lit">1</span>],keys:<span class="ty">CUES</span>[i+<span class="lit">2</span>] } }
+    <span class="com">// Both boundaries, native cue, extrema and silence transitions are fixed.</span>
+    <span class="kw">let</span> j=<span class="kw">if</span> shift&lt;<span class="lit">256</span> { i-<span class="lit">7</span> } <span class="kw">else</span> { i+<span class="lit">7</span> }
+    <span class="ty">Cue</span> { exposure:<span class="fn">stage_at</span>(e,age),sky:<span class="fn">pulse</span>(i,j,f),bolt:<span class="fn">pulse</span>(i+<span class="lit">1</span>,j+<span class="lit">1</span>,f),keys:<span class="fn">pulse</span>(i+<span class="lit">2</span>,j+<span class="lit">2</span>,f) }
+}
+</code></pre>
+<p>After unpacking, each of the 41,340 reference ticks takes seven bytes. The first three store glow, channel and keys. The next sets a shared timing window. The last three store the slopes for those channels. The event chooses small, separate adjustments for its rise and decay. Where the timing window is zero, the recorded samples pass through unchanged.</p>
+<p>Elsewhere <a href="src/weather.blood#L91-L104">pulse</a> uses monotone cubic interpolation. It measures time in 1/256 of a tick and caps the step at the difference between neighboring values. Intermediate brightness can vary. The programmed duration, extrema and transitions to silence stay fixed. At tick 116,378 in the example, the first guard returns four zeros.</p>
+<h3>6. Color the strokes and the gaps</h3>
+<p><a href="src/letters.blood#L121-L127">letters.blood · lines 121–127</a></p>
+<pre><code class="language-blood">    <span class="kw">for</span> i <span class="kw">in</span> <span class="lit">0</span>..<span class="lit">3290u64</span> {
+        <span class="kw">let</span> bit = (<span class="ty">GLYPHS</span>[i/<span class="lit">8</span>]&gt;&gt;(i%<span class="lit">8</span>).<span class="fn">to_u8</span>())&amp;<span class="lit">1</span>
+        c.masks.<span class="fn">write_at</span>(i,bit)
+        c.counts.<span class="fn">write_at</span>(i/<span class="lit">35</span>,c.counts.<span class="fn">read_at</span>(i/<span class="lit">35</span>)+bit)
+    }
+    <span class="kw">for</span> i <span class="kw">in</span> <span class="lit">0</span>..<span class="lit">36864u64</span> { c.palette.<span class="fn">write_at</span>(i,<span class="fn">paint</span>(i%<span class="lit">1024</span>,i/<span class="lit">1024</span>)) }
+    <span class="fn">layout</span>(c.letters)
+</code></pre>
+<p>94 glyphs × 35 bits gives 3,290 bits, which fit in 412 bytes. The mask supplies a bit for each pixel. Counting the set bits gives the stroke area, from 0 through 35. Blood precomputes 36 × 1024 pairs of foreground and background colors so the inner loop can look them up.</p>
+<p><a href="src/letters.blood#L190-L199">letters.blood · lines 190–199</a></p>
+<pre><code class="language-blood">            <span class="kw">let</span> i = y*<span class="ty">COLS</span>+x
+            <span class="kw">let</span> n = c.letters.<span class="fn">read_at</span>(i).<span class="fn">to_u64</span>()
+            <span class="kw">let</span> z = c.edges.<span class="fn">read_at</span>(i).light
+            <span class="com">// Inverse smoothstep thresholds for v &gt; .03 and v^1.3 &gt;= .1.</span>
+            <span class="kw">let</span> empty = z&lt;<span class="lit">0</span>.<span class="lit">082916</span> || (z&lt;<span class="lit">0</span>.<span class="lit">209713</span> &amp;&amp; !<span class="fn">edge</span>(c,x,y))
+            <span class="kw">let</span> area = <span class="kw">if</span> empty { <span class="lit">0u64</span> } <span class="kw">else</span> { c.counts.<span class="fn">read_at</span>(n).<span class="fn">to_u64</span>() }
+            <span class="kw">let</span> p = c.palette.<span class="fn">read_at</span>(<span class="lit">1024</span>*area+c.tones.<span class="fn">read_at</span>(i).<span class="fn">to_u64</span>())
+            <span class="kw">let</span> shade = c.shade.<span class="fn">read_at</span>(i)
+            <span class="kw">let</span> bg = <span class="fn">dim</span>(p.paper,shade)
+            <span class="kw">let</span> fg = <span class="kw">if</span> empty { bg } <span class="kw">else</span> { <span class="fn">dim</span>(p.ink,shade) }
+</code></pre>
+<p>The gradient test lets faint strokes survive on cloud edges. A hidden glyph gets zero area and the same color for ink and paper. As the light returns, the same letter reappears. The <a href="src/letters.blood#L200-L210">final writes</a> use five columns and seven rows per cell. Cropping two pixel rows from the top turns 512 × 238 cells into exactly 2560 × 1664 pixels.</p>
+<h3>7. Send one value to the keyboard</h3>
+<p><a href="src/keyboard.blood#L56-L67">keyboard.blood · lines 56–67</a></p>
+<pre><code class="language-blood"><span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">level</span>(value:<span class="ty">u8</span>, top:<span class="ty">u32</span>) -&gt; <span class="ty">u32</span> {
+    (value.<span class="fn">to_u32</span>()*top+<span class="lit">127</span>)/<span class="lit">255</span>
+}
+
+<span class="kw">pub</span> <span class="kw">fn</span> <span class="fn">sync</span>(<span class="kw">mut</span> k:<span class="ty">Keyboard</span>, keys:<span class="ty">u8</span>) -&gt; <span class="ty">bool</span> <span class="kw">needs</span> { <span class="ty">Bus</span> } {
+    <span class="kw">let</span> next = <span class="fn">level</span>(keys,k.max)
+    <span class="kw">if</span> k.bus!=<span class="lit">0</span> &amp;&amp; next!=k.last {
+        <span class="kw">if</span> !<span class="fn">set_led</span>(k.bus,next) { <span class="kw">return</span> <span class="lit">false</span> }
+        k.last = next
+    }
+    <span class="lit">true</span>
+}
+</code></pre>
+<p><code>level</code> rounds to the nearest device setting. For example, a command of 182 on a device with 100 steps becomes 71. <code>sync</code> mutates <code>last</code> only after a successful write. Its <code>needs { Bus }</code> declaration makes the external dependency explicit.</p>
+<p><a href="src/keyboard.blood#L40-L54">The keyboard setup</a> reads the Linux LED maximum and saves the initial value. Preview mode returns a disabled handle. If no usable device is found, playback continues with the sky alone. A failed write during playback exits the loop and <a href="src/window.blood#L80-L83">deferred cleanup</a> attempts to restore the original brightness. A forced kill cannot run cleanup.</p>
+<h2 id="size">What fits in 407 KB</h2>
+<p>The ARM64 wallpaper takes <strong>407,192 bytes</strong> on disk, down <strong>62.7%</strong> from 1,090,264 bytes. For a given seed it draws the same storm. The display and keyboard still share one clock.</p>
+<div class="bar" aria-hidden="true"><span style="flex:146364;background:#86c8ff"></span><span style="flex:143320;background:#62d8be"></span><span style="flex:39104;background:#ffbc77"></span><span style="flex:28748;background:#c9aeff"></span><span style="flex:794;background:#f9fbff"></span><span style="flex:34068;background:#f18fa0"></span><span style="flex:14794;background:#90a1b6"></span></div>
+
+<table>
+<thead>
+<tr>
+<th>Inside the executable</th>
+<th align="right">Bytes</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><span class="swatch" style="background:#86c8ff"></span>Bolt paths</td>
+<td align="right">146,364</td>
+<td>Positions, widths and intensities for 52,528 points</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#62d8be"></span>Light around the bolts</td>
+<td align="right">143,320</td>
+<td>Broad glow and brightness distributions for 299 channel models</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#ffbc77"></span>In-cloud flashes</td>
+<td align="right">39,104</td>
+<td>Coefficients for 486 diffuse patterns</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#c9aeff"></span>Timing and selection</td>
+<td align="right">28,748</td>
+<td>Screen and keyboard curves, event lengths and profile assignments</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#f9fbff"></span>Small tables</td>
+<td align="right">794</td>
+<td>Letter masks, gap weights, offsets and stage boundaries</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#f18fa0"></span>Native instructions</td>
+<td align="right">34,068</td>
+<td>Startup decoder, generator, drawing, timing and device control</td>
+</tr>
+<tr>
+<td><span class="swatch" style="background:#90a1b6"></span>Other file data</td>
+<td align="right">14,794</td>
+<td>Cloud calibration, constants, Linux loader information and alignment</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td align="right"><strong>407,192</strong></td>
+<td><strong>One executable</strong></td>
+</tr>
+</tbody></table>
+<p>The <strong>358,330 bytes</strong> of stored tables expand to <strong>973,752 bytes</strong>. The remaining <strong>48,862 bytes</strong> include the code that does the unpacking. The release archive weighs <strong>400,872 bytes</strong> with the notices and licenses. The source ZIP also carries the visual guide, animations and original model tables.</p>
+<h3>How one bend survives compression</h3>
+<p>Picture a bolt crossing one character cell. Moving its center by even a fraction of a cell can change the light that reaches a letter. The <a href="compact/pack_bolts.py">packer</a> records the move from the previous cell and keeps both offsets at the original 1/32-cell precision. It groups points by the directions of the incoming and outgoing lines.</p>
+<p><a href="compact/unpack_bolts.blood#L127-L137">unpack_bolts.blood · lines 127–137</a></p>
+<pre><code class="language-blood">                <span class="kw">let</span> index=<span class="fn">take_code</span>(src,offsets,before,after)
+                <span class="kw">if</span> index&gt;<span class="lit">255</span> { <span class="kw">return</span> <span class="lit">false</span> }
+                <span class="kw">let</span> sub=<span class="lit">0u64</span>
+                <span class="kw">if</span> index&lt;<span class="lit">240</span> {
+                    sub=<span class="fn">bolt_pair</span>(src,offsets+<span class="lit">8192</span>+index,<span class="lit">240</span>)
+                } <span class="kw">else</span> {
+                    <span class="kw">if</span> spill&gt;=size { <span class="kw">return</span> <span class="lit">false</span> }
+                    <span class="kw">let</span> low=src.<span class="fn">read_at</span>(spill).<span class="fn">to_u64</span>()
+                    <span class="kw">if</span> low&gt;=<span class="lit">64</span> { <span class="kw">return</span> <span class="lit">false</span> }
+                    sub=(index-<span class="lit">240</span>)*<span class="lit">64</span>+low
+                    spill+=<span class="lit">1</span>
+</code></pre>
+<p>Here <code>index</code> is one byte. Values 0–239 pick a common pair of offsets. For rarer pairs, Blood uses the last 16 codes and six extra bits. For example, code 243 and an extra value of 5 recover <code>3 × 64 + 5 = 197</code>. The next lines split that number into the two original five-bit offsets. No point gets rounded away.</p>
+<p><strong>Where the rest goes.</strong> The <a href="compact/pack_timing.py">timing packer</a> keeps the three light curves and verifies that the other four fields at every tick can be rebuilt. <a href="compact/unpack_timing.blood">Blood reconstructs them</a> before playback. <a href="compact/load.blood">The loader</a> uses liblzma to unpack six streams, checks their lengths and checksums, then releases the scratch buffer. No decompression runs in the drawing loop.</p>
+<p><strong>What this costs.</strong> The program needs a one-time decode and writable memory for the restored arrays. A full RGBA frame alone takes 17,039,360 bytes. The <a href="compact/native.py">native build</a> keeps fast loop optimization for drawing and favors size elsewhere. The compact build keeps bounds and arithmetic checks, but replaces verbose crash backtraces with a trap. Use the stock Blood tests for full diagnostics.</p>
+<h2 id="build">Build and run</h2>
+<p><strong>Tested platform</strong> — 13-inch M4 MacBook Air, Omarchy, Hyprland, ARM64 Linux. Desktop mode needs a Wayland compositor with layer shell. Keyboard sync uses <code>/sys/class/leds/kbd_backlight</code> and permission to set brightness through logind. Other machines and compositors are unverified. The build targets Linux. macOS would need a different display and keyboard integration.</p>
+<p>Use Blood <strong>0.0.22</strong>, Python 3.11 or newer, LLVM (including <code>llvm-link</code>, <code>opt</code> and <code>llvm-strip</code>), Clang, LLD and the development libraries in <a href="package.blood">package.blood</a>. They include GTK 4, gtk4-layer-shell, GIO, GLib, GObject, Cairo, liblzma and libm. This build used LLVM 23. Set <code>BLOOD</code> to the compiler path if necessary. Run from the source root.</p>
+<pre><code class="language-sh">python build.py --verify
+./dist/blood-lightning preview
+</code></pre>
+<p><a href="build.py">build.py</a> validates the data, generates temporary Blood constants, runs the tests, checker and linter, then builds and packages the release. With <code>--verify</code>, a second native entry point sends all eight restored tables to <a href="compact/verify.py">a byte comparison</a>. Any difference stops the build. The wallpaper itself runs in Blood. The preview opens a window without writing to the keyboard. Close it or use Ctrl+C before starting desktop mode.</p>
+<p><strong>Flashing light.</strong> Desktop mode can drive the whole keyboard to maximum brightness. Run one instance only. If a service already controls this wallpaper, leave it in charge.</p>
+<pre><code class="language-sh">./dist/blood-lightning wallpaper
+</code></pre>
+<p><strong>Using a coding agent on another setup?</strong> Give it this repository and the following request.</p>
+<blockquote>
+<p>Check my operating system, CPU, Wayland compositor, layer-shell support and keyboard LED interface. Read the Blood package and build scripts. Explain any platform-specific changes, then build and test the windowed preview first. Keep my existing wallpaper and keyboard settings intact until I approve a switch.</p>
+</blockquote>
+<h2 id="checks">What the tests cover</h2>
+<ul>
+<li><strong>Native tests.</strong> The measured release passed 12 Blood tests, the checker and the linter. See the <a href="src/renderer_tests.blood">renderer</a>, <a href="src/phase_tests.blood">phase</a> and <a href="src/weather_tests.blood">weather</a> tests.</li>
+<li><strong>Lossless packing.</strong> The compact and unpacked programs matched on 973,752 table bytes. Seeds 340 and 9271 covered all 780 patterns each. We compared 82,680 sets of screen and keyboard commands, 1,570 glow and channel map pairs and 104 full-resolution frames. Every comparison matched. This checks the change in storage. The tracing differences in pattern 005 were already present in the procedural model.</li>
+<li><strong>Timing.</strong> A 100,000-event simulation covered 192.32 hours of storm time. A separate sample of 12,000 generated light fields found no identical glow hashes or duplicate visible channel hashes. Similar forks can recur.</li>
+<li><strong>Cloud continuity.</strong> Over 42 consecutive sections of each layer, the mean jump at a join was no larger than the mean between interior columns. Quiet-sky visibility was measured over 16 held-out seeds and eight phases each. The motion comparison had only two reference transitions near the former wrap point.</li>
+<li><strong>Branch fidelity.</strong> For each aligned channel, threshold both maps above 90/255 and divide twice the count of shared cells by the sum of the two counts. This Dice score averaged 85.2%. The same artwork supplied the fits and the comparison. The score measures bright shapes with placement variation disabled.</li>
+<li><strong>Rendering time.</strong> Median allocation and drawing took 7.15 ms across 361 visible-bolt frames. All 1,200 sampled frames were below 16.67 ms. GTK, compositor and hardware latency were outside this measurement.</li>
+<li><strong>Device behavior.</strong> A private Wayland test observed all six stages and checked an emulated LED, including restoration after an interruption and a write failure. A separate 12-second sample on the M4 Air observed three backlight pulses, a maximum of 200 and a return to zero. The laptop illustrations show commanded levels.</li>
+</ul>
+<p>To exercise the display and simulated keyboard, install Sway, dbus-daemon and PyGObject. Use <code>--record</code> with wf-recorder to save a private test capture.</p>
+<pre><code class="language-sh">python tools/integration.py
+</code></pre>
+<p>For the test methodology and optional fitting commands, see <a href="FIDELITY.md">FIDELITY.md</a>. Reproducing the reference comparison requires the separate full-detail edition. The tables in <code>data/</code> provide all artwork inputs for a normal build.</p>
+<h3>How the interactive guide runs</h3>
+<p>The gallery uses the first 24 consecutive events of seed 340. The browser reads the original arrays directly. The guide uses a <a href="tools/guide/webmain.blood">Blood entry point</a> in place of GTK and the keyboard service. Its <a href="tools/guide/build_web.py">build script</a> stages a copy of the renderer, adds the layer switches, adapts Blood 0.0.22’s LLVM output for WebAssembly and bundles it with a <a href="tools/guide/runtime.js">small JavaScript host</a>. The host supplies memory and math functions. To reconstruct a later event, the guide replays the scheduler from launch so recent shape choices and gap history stay intact. Browser controls, plots and the gallery use JavaScript. The native wallpaper never loads these files.</p>
+<p>To rebuild just the interactive renderer with Blood, Python, LLVM and <code>wasm-ld</code> installed, run <code>python tools/guide/build_web.py</code>. The page’s stills, gallery captures and source excerpts describe the measured release. They are separate from this command.</p>
+<h2 id="credits">Sources and credits</h2>
+<p><a href="CREDITS.txt">Credits</a> · <a href="SOURCES.csv">Photographic sources</a> · <a href="LICENSES/">License notices</a></p>
+<p>The cloud statistics, branch paths, light distributions and timing curves were fitted from the full-detail artwork. The fixed character rendering adapts Living ASCII by Yusen. Keep the attribution and license notices with distributions.</p>
+
+</section>
+<footer class="between"><span>Blood Lightning · ARM64 Linux</span><a href="#top">Back to top ↑</a></footer>
+</main>
+<dialog id="reader"><div class="between"><strong id="filename"></strong><button id="close">Close</button></div><div id="listing"></div></dialog>
+</body></html>

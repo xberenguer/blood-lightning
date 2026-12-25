@@ -1,0 +1,149 @@
+namespace lightning
+
+test "left drift at original speed continues past former loop boundary" {
+    for width in [673u64,594,774] {
+        for t in [0u64,636,637,10799,10800,323999,324000,99999999] {
+            let a = phase(t,width)
+            let b = phase(t+1,width)
+            assert b>a
+            assert std.f64.abs(b-a-width.to_f64()/324000.0)<0.000000001
+            assert phase(t+PAGE_TICKS,width)>a
+            for x in [0u64,1,218,510,511] {
+                let sample = sample_at(a,width,x)
+                assert sample.weight>=0.0 && sample.weight<=1.0
+                assert sample.left%PAGE_BYTES<width && sample.right%PAGE_BYTES<width
+                assert sample.left<4*PAGE_BYTES && sample.right<4*PAGE_BYTES
+            }
+        }
+        assert column(width-1,width)==width-1
+        assert column(width,width)==PAGE_BYTES
+        assert column(width*4,width)==0
+    }
+}
+
+test "four page cache keeps three visible windows fresh" {
+    provide { Sys,std.Unsafe } {
+        let a = open_sky(4541495)
+        defer { close_sky(a) }
+        let copy = std.ffi.MutPtr.from_raw<u8>(Sys.alloc(PAGE_BYTES))
+        defer { Sys.free(copy.raw()) }
+        generate_clouds(copy,a.seed,0)
+        fill_page(a,3)
+        for i in 0..PAGE_BYTES { assert copy.read_at(i)==a.plane.read_at(i) }
+        fill_page(a,4)
+        let changes:u64 = 0
+        for i in 0..PAGE_BYTES {
+            if copy.read_at(i)!=a.plane.read_at(i) { changes+=1 }
+        }
+        assert changes>300000
+    }
+}
+
+test "every fork family renders safely and has a lit core" {
+    provide { Sys,std.Unsafe } {
+        let g = std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS+8))
+        let b = std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS+8))
+        defer { Sys.free(b.raw()) }
+        defer { Sys.free(g.raw()) }
+        for n in 0..299u64 {
+            let _ = Sys.clear(b.raw(),0,CELLS)
+            g.write_at(CELLS,17)
+            b.write_at(CELLS,27)
+            discharge(g,b,299*123789129113u64+n,n)
+            let peak:u8 = 0
+            let scatter:u8 = 0
+            for j in 0..CELLS {
+                peak=std.num.max(peak,b.read_at(j))
+                scatter=std.num.max(scatter,g.read_at(j))
+            }
+            assert peak>60 && scatter>120
+            assert g.read_at(CELLS)==17 && b.read_at(CELLS)==27
+        }
+    }
+}
+
+test "a flash keeps its shape and letters fixed as brightness changes" {
+    provide { Sys,std.Unsafe } {
+        let a = open_sky(14488)
+        defer { close_sky(a) }
+        let c = canvas()
+        defer { close_canvas(c) }
+        let p = std.ffi.MutPtr.from_raw<u32>(Sys.alloc(4*WIDTH*HEIGHT))
+        defer { Sys.free(p.raw()) }
+        let e = next_event(317712287,0,true,0,0)
+        prepare(a,e)
+        let glyph = c.letters.read_at(106*512+66)
+        assert glyph==33
+        let q = cue_total(a)
+        let quiet = event_cue(e,0)
+        draw(c,a,e.start,quiet,p)
+        let before = brightness(p)
+        draw(c,a,e.start,event_cue(e,e.start+e.rise),p)
+        assert brightness(p)>before
+        assert c.letters.read_at(106*512+66)==glyph
+        assert cue_total(a)==q
+        prepare(a,e)
+        assert cue_total(a)==q
+    }
+}
+
+priv fn cue_total(a:ArtData) -> u64 needs { std.Unsafe } {
+    let n:u64 = 0
+    for i in 0..CELLS { n+=a.glow.read_at(i).to_u64()+a.bolt.read_at(i).to_u64() }
+    n
+}
+
+priv fn brightness(p:std.ffi.MutPtr<u32>) -> u64 needs { std.Unsafe } {
+    let n:u64 = 0
+    for i in 0..10000u64 { n+=p.read_at(i*419).to_u64()&255 }
+    n
+}
+
+test "keyboard scaling and a disabled preview" {
+    provide { Sys, Bus, std.Unsafe } {
+        let k = keyboard(false)
+        assert k.bus==0
+        assert sync(mut k,255)
+        assert k.last==0
+        assert level(255,65535)==65535 && level(0,127)==0
+        assert level(128,255)==128 && level(127,255)==127
+    }
+}
+
+test "joint profiles exclude recent visible and cloud-only families" {
+    provide { Sys,std.Unsafe } {
+        let history = open_history()
+        defer { close_history(history) }
+        let check = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(780*8))
+        defer { Sys.free(check.raw()) }
+        let channels = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(785*8))
+        defer { Sys.free(channels.raw()) }
+        for i in 0..60000u64 {
+            let seed = if i==0 { 18446744073709551615u64 } else { event_seed(61597,i) }
+            let candidate=next_event(seed,0,true,0,0)
+            let e=schedule(candidate,mut history)
+            assert e.start==candidate.start && e.seed==seed && e.visible==candidate.visible
+            assert e.rise<e.duration
+            let peak=event_cue(e,e.start+e.rise)
+            assert peak.sky>60 && peak.keys>90 && peak.keys.to_u16()<=e.led
+            if e.visible {
+                assert e.field<299 && e.profile>=486 && e.profile<780
+                let family=e.profile.to_u64()-486
+                assert check.read_at(family)<history.visible
+                check.write_at(family,history.visible+270)
+                for j in 0..stage_count(e) {
+                    assert e.field.to_u64()+j<299
+                    channels.write_at(e.field.to_u64()+j,1)
+                }
+                assert peak.bolt>=200
+            } else {
+                assert e.field<486 && e.profile<486 && peak.bolt==0
+                let family=e.profile.to_u64()+294
+                assert check.read_at(family)<history.clouds
+                check.write_at(family,history.clouds+446)
+                channels.write_at(e.field.to_u64()+299,1)
+            }
+        }
+        for i in 0..785u64 { assert channels.read_at(i)==1 }
+    }
+}

@@ -1,0 +1,66 @@
+namespace lightning
+
+pub extern service Sys {
+    fn alloc(bytes:u64) -> u64 = "g_malloc0"
+    fn free(p:u64) = "g_free"
+    fn random(first:i32,end:i32) -> i32 = "g_random_int_range"
+    fn out(fd:i32,data:[u8]) -> i64 = "write"
+    fn power(a:f32,b:f32) -> f32 = "powf"
+    fn tanh(x:f32) -> f32 = "tanhf"
+    fn root(x:f32) -> f32 = "sqrtf"
+    fn cos(x:f32) -> f32 = "cosf"
+    fn clear(p:u64, byte:i32, count:u64) -> u64 = "memset"
+    fn file(path:std.ffi.CStr,@ptr mut value:[u64],@ptr mut length:[u64],error:u64) -> i32 = "g_file_get_contents"
+    fn uint(p:u64,base:u32,lo:u64,hi:u64,@ptr mut value:[u64],error:u64) -> i32 = "g_ascii_string_to_unsigned"
+    fn trim(text:u64) -> u64 = "g_strchomp"
+    fn equals(p:u64,s:std.ffi.CStr) -> i32 = "strcmp"
+    fn length(p:u64) -> u64 = "strlen"
+    fn block(how:i32,@ptr mask:[u64],old:u64) -> i32 = "sigprocmask"
+    fn pending(@ptr mut mask:[u64]) -> i32 = "sigpending"
+    fn now() -> u64 = "g_get_monotonic_time"
+    fn sleep(usec:u64) = "g_usleep"
+}
+
+pub fn warn(text:[u8]) needs { Sys } {
+    let _ = Sys.out(2,text)
+}
+
+// Linux arm64 sigset_t. Block HUP, INT and TERM before starting any
+// worker threads. Poll from the main thread so cleanup can use GIO.
+priv const STOP:u64 = 16387
+pub fn stopping() -> bool needs { Sys } {
+    let set:[u64;16] = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+    Sys.pending(mut set)!=0 || (set[0]&STOP)!=0
+}
+
+// Accept exactly one explicit wallpaper argument. Everything else
+// either previews with no keyboard access or exits with usage.
+priv fn mode() -> u8 needs { Sys } {
+    let text:[u64;1] = [0]
+    let size:[u64;1] = [0]
+    if Sys.file(c"/proc/self/cmdline",mut text,mut size,0)==0 { return 2 }
+    defer { Sys.free(text[0]) }
+    let offset = Sys.length(text[0])+1
+    if size[0]<=offset { return 0 }
+    let arg = text[0]+offset
+    if offset+Sys.length(arg)+1==size[0] {
+        if Sys.equals(arg,c"preview")==0 { return 0 }
+        if Sys.equals(arg,c"wallpaper")==0 { return 1 }
+    }
+    2
+}
+
+pub fn main() -> u8 {
+    provide { Storage, Sys, Gtk, Bus, std.Unsafe } {
+        let set:[u64;16] = [STOP,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        if Sys.block(0,set,0)!=0 { return 1 }
+        let request = mode()
+        if request>1 { warn(b"Usage: blood-lightning [preview|wallpaper]\n"); return 2 }
+        if !load_tables() { warn(b"Could not restore storm data.\n"); return 1 }
+        let data = open_sky(launch_seed())
+        defer { close_sky(data) }
+        let c = canvas()
+        defer { close_canvas(c) }
+        return play(data,c,request==1)
+    }
+}

@@ -1,0 +1,40 @@
+namespace lightning
+
+test "changing the spatial seed after scheduling leaves all cues intact" {
+    for seed in 0..4096u64 {
+        let a=next_event(seed,0,true,0,0)
+        let b=a
+        b.seed=event_seed(seed,601)
+        for i in 0..a.duration {
+            let x=event_cue(a,a.start+i)
+            let y=event_cue(b,b.start+i)
+            assert x.sky==y.sky && x.bolt==y.bolt && x.keys==y.keys
+        }
+    }
+}
+
+test "each of the six changes follows the source clock" {
+    provide { Sys,std.Unsafe } {
+        let a=open_sky(334055)
+        defer { close_sky(a) }
+        let typical=next_event(45,0,true,0,0)
+        let e=with_profile(typical,779)
+        assert e.visible && e.duration==72 && stage_count(e)==6
+        prepare(a,e)
+        let starts:[u64;7]=[0,20,23,25,28,34,72]
+        for j in 0..6u64 {
+            let v=light_at(a,j+1)
+            let energy=0u64
+            for i in 0..CELLS { energy+=v.bolt.read_at(i).to_u64() }
+            assert energy>0
+            for age in starts[j]..starts[j+1] {
+                let cue=event_cue(e,e.start+age)
+                assert cue.exposure==j+1
+                assert light_at(a,cue.exposure).glow.raw()==v.glow.raw()
+            }
+        }
+        let peak=event_cue(e,e.start+30)
+        assert peak.exposure==5 && peak.sky==201 && peak.bolt==252 && peak.keys==255
+        assert event_cue(e,e.start+72).exposure==0
+    }
+}

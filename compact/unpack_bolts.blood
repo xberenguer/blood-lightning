@@ -1,0 +1,153 @@
+namespace lightning
+
+// pack_bolts.py stores each word array low bytes first, then high bytes.
+priv fn bolt_pair(src:std.ffi.MutPtr<u8>,i:u64,stride:u64) -> u64 needs { std.Unsafe } {
+    src.read_at(i).to_u64()+256*src.read_at(i+stride).to_u64()
+}
+
+priv fn bolt_put(dst:std.ffi.MutPtr<u8>,i:u64,v:u64) needs { std.Unsafe } {
+    dst.write_at(i,(v&255).to_u8())
+    dst.write_at(i+1,((v>>8)&255).to_u8())
+}
+
+// Recover the two's-complement word. For byte deltas use only its low byte.
+priv fn bolt_unzig(v:u64) -> u64 {
+    (v>>1)^(65535*(v&1))
+}
+
+// Mirror offsets with their cell steps. The five-bit value -16 is its
+// own reflection, so it always represents a tie rounded to the next cell.
+priv fn bolt_subcell(cell:u64,code:u64,backwards:bool) -> u64 {
+    let delta = bolt_unzig(code)
+    if backwards && code!=31 { delta=65536-delta }
+    (32*cell+delta)&65535
+}
+
+priv fn bolt_header(src:std.ffi.MutPtr<u8>,dst:std.ffi.MutPtr<u8>,row:u64,out:u64) -> bool needs { std.Unsafe } {
+    for i in 0..288u64 {
+        let code = bolt_pair(src,299*i+row,288*299)
+        bolt_put(dst,out+2*i,bolt_unzig(code))
+    }
+    for i in 0..4u64 {
+        dst.write_at(out+576+i,src.read_at(576*299+299*i+row))
+    }
+    // Restore each survival count by summing bins from the brightest end.
+    let sum = 0u64
+    for i in 0..180u64 {
+        let bin = 179-i
+        sum+=bolt_pair(src,580*299+180*row+bin,180*299)
+        if sum>65535 { return false }
+        bolt_put(dst,out+580+2*bin,sum)
+    }
+    true
+}
+
+// Each of 4096 pairs of directions has a cursor into the grouped codes.
+// Consuming a point advances that cursor in the disposable stream.
+priv fn take_code(src:std.ffi.MutPtr<u8>,start:u64,a:u64,b:u64) -> u64 needs { std.Unsafe } {
+    let key=((a&7)<<9)|((b&7)<<6)|((a>>3)<<3)|(b>>3)
+    let i=bolt_pair(src,start+key,4096)
+    if i>=52528 { return 256 }
+    src.write_at(start+key,((i+1)&255).to_u8())
+    src.write_at(start+key+4096,((i+1)>>8).to_u8())
+    src.read_at(start+8192+480+i).to_u64()
+}
+
+// The input is scratch space. The 602686-byte destination must be disjoint.
+pub fn unpack_bolts(src:std.ffi.MutPtr<u8>,size:u64,dst:std.ffi.MutPtr<u8>) -> bool needs { std.Unsafe } {
+    let paths = 2332u64
+    let points = 52528u64
+    let entries = paths+299
+    let steps = points-paths
+
+    // Plane offsets, in the order emitted by pack().
+    let lengths = 940*299u64
+    let starts = lengths+2*entries
+    let moves = starts+5*paths
+    let amps = moves+steps
+    let widths = amps+steps
+    let offsets = widths+steps
+
+    let spill=offsets+8192+480+points
+    if spill>size { return false }
+    let entry = 0u64
+    let path = 0u64
+    let step = 0u64
+    let out = 4*299u64
+    for row in 0..299u64 {
+        if out+940>602686 { return false }
+        bolt_put(dst,4*row,out)
+        bolt_put(dst,4*row+2,out>>16)
+        if !bolt_header(src,dst,row,out) { return false }
+        out+=940
+        let first = path
+        loop {
+            if entry>=entries || out+2>602686 { return false }
+            let count = bolt_pair(src,lengths+entry,entries)
+            entry+=1
+            bolt_put(dst,out,count)
+            out+=2
+            if count==0 {
+                if path==first { return false }
+                break
+            }
+            // One start and count-1 steps. Bound both input planes and
+            // the complete output path before accessing any point data.
+            if count<2 || path>=paths || step+count>steps+1 || out+6*count>602686 {
+                return false
+            }
+            let x = bolt_pair(src,starts+path,paths)
+            let y = src.read_at(starts+2*paths+path).to_u64()
+            let amp = src.read_at(starts+3*paths+path).to_u64()
+            let width = src.read_at(starts+4*paths+path).to_u64()
+            let back_x = false
+            let back_y = false
+            for i in 0..count {
+                if i>0 {
+                    let code = src.read_at(moves+step).to_u64()
+                    let dx = code&7
+                    let dy = code>>3
+                    if dx>6 || dy>4 { return false }
+                    // Reflect biased steps into absolute directions. Zero
+                    // steps keep the last direction for the next prediction.
+                    if back_x { dx=6-dx }
+                    if back_y { dy=4-dy }
+                    if x+dx<3 || y+dy<2 { return false }
+                    if dx!=3 { back_x=dx<3 }
+                    if dy!=2 { back_y=dy<2 }
+                    x=x+dx-3
+                    y=y+dy-2
+                    amp=(amp+bolt_unzig(src.read_at(amps+step).to_u64()))&255
+                    width=(width+bolt_unzig(src.read_at(widths+step).to_u64()))&255
+                    step+=1
+                }
+                let before=if i==0 { 63u64 } else { src.read_at(moves+step-1).to_u64() }
+                let after=if i+1==count { 63u64 } else { src.read_at(moves+step).to_u64() }
+                if after>63 { return false }
+                let index=take_code(src,offsets,before,after)
+                if index>255 { return false }
+                let sub=0u64
+                if index<240 {
+                    sub=bolt_pair(src,offsets+8192+index,240)
+                } else {
+                    if spill>=size { return false }
+                    let low=src.read_at(spill).to_u64()
+                    if low>=64 { return false }
+                    sub=(index-240)*64+low
+                    spill+=1
+                }
+                if x>511 || y>237 || sub>1023 { return false }
+                let px = bolt_subcell(x,sub&31,back_x)
+                let py = bolt_subcell(y,sub>>5,back_y)
+                if px>511*32 || py>237*32 { return false }
+                bolt_put(dst,out,px)
+                bolt_put(dst,out+2,py)
+                dst.write_at(out+4,amp.to_u8())
+                dst.write_at(out+5,width.to_u8())
+                out+=6
+            }
+            path+=1
+        }
+    }
+    entry==entries && path==paths && step==steps && out==602686 && spill==size
+}

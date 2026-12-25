@@ -1,0 +1,34 @@
+// Replaces the GUI entry point in an isolated measurement build.
+pub fn main() -> u8 {
+    provide { Storage, Sys, std.Unsafe } {
+        if !load_tables() { return 1 }
+        let a = open_sky(17318341)
+        defer { close_sky(a) }
+        let history = open_history()
+        defer { close_history(history) }
+        let e = next_event(event_seed(a.seed,0),0,true,0,0)
+        let bytes = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(8*8))
+        defer { Sys.free(bytes.raw()) }
+        for i in 0..12000u64 {
+            e = schedule(e,mut history)
+            let before = Sys.now()
+            prepare(a,e)
+            let elapsed = Sys.now()-before
+            bytes.write_at(0,e.seed)
+            bytes.write_at(1,e.start)
+            bytes.write_at(2,e.duration)
+            bytes.write_at(3,e.rise)
+            bytes.write_at(4,if e.visible { 1u64 } else { 0u64 })
+            bytes.write_at(5,elapsed)
+            let peak=event_cue(e,e.start+e.rise)
+            let view=light_at(a,peak.exposure)
+            bytes.write_at(6,peak.keys.to_u64())
+            bytes.write_at(7,e.field.to_u64())
+            let _ = Sys.out(1,bytes.raw(),64)
+            let _ = Sys.out(1,view.glow.raw(),CELLS)
+            if e.visible { let _ = Sys.out(1,view.bolt.raw(),CELLS) }
+            e = next_event(event_seed(a.seed,i+1),e.start+e.duration,false,e.cloud_run,e.rhythm)
+        }
+        0
+    }
+}

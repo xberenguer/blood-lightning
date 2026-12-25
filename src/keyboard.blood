@@ -1,0 +1,78 @@
+namespace lightning
+
+// This optional endpoint only touches the keyboard LED. The service call is
+// the same SetBrightness request as the Mac's existing login-session helper.
+pub extern service Bus {
+    fn system(kind:i32,cancel:u64,error:u64) -> u64 = "g_bus_get_sync"
+    fn string(s:std.ffi.CStr) -> u64 = "g_variant_new_string"
+    fn number(value:u32) -> u64 = "g_variant_new_uint32"
+    fn tuple(args:[u64]) -> u64 = "g_variant_new_tuple"
+    fn call(conn:u64,bus:std.ffi.CStr,path:std.ffi.CStr,interface:std.ffi.CStr,
+        method:std.ffi.CStr,parameters:u64,reply_type:u64,flags:i32,timeout:i32,
+        cancel:u64,error:u64) -> u64 = "g_dbus_connection_call_sync"
+    fn survive_disconnect(bus:u64,exit_on_close:i32) = "g_dbus_connection_set_exit_on_close"
+    fn release(v:u64) = "g_variant_unref"
+}
+
+pub fn set_led(bus:u64, value:u32) -> bool needs { Bus } {
+    let args:[u64;3] = [Bus.string(c"leds"), Bus.string(c"kbd_backlight"), Bus.number(value)]
+    let parameters = Bus.tuple(args)
+    let result = Bus.call(bus,c"org.freedesktop.login1",c"/org/freedesktop/login1/session/auto",
+        c"org.freedesktop.login1.Session",c"SetBrightness",parameters,0,0,200,0,0)
+    if result==0 { return false }
+    Bus.release(result)
+    true
+}
+
+@derive(Copy)
+pub struct Keyboard { bus:u64, max:u32, saved:u32, last:u32 }
+
+priv fn read_led(path:std.ffi.CStr) -> u32 needs { Sys } {
+    let text:[u64;1] = [0]
+    let parsed:[u64;1] = [0]
+    let size:[u64;1] = [0]
+    if Sys.file(path,mut text,mut size,0)==0 { return 65536 }
+    defer { Sys.free(text[0]) }
+    if Sys.uint(Sys.trim(text[0]),10,0,65535,mut parsed,0)==0 { return 65536 }
+    parsed[0].to_u32()
+}
+
+pub fn keyboard(enabled:bool) -> Keyboard needs { Sys, Bus } {
+    let k = Keyboard { bus:0,max:0,saved:0,last:0 }
+    if !enabled { return k }
+    let top = read_led(c"/sys/class/leds/kbd_backlight/max_brightness")
+    let saved = read_led(c"/sys/class/leds/kbd_backlight/brightness")
+    if top>0 && top<=65535 && saved<=top {
+        let bus = Bus.system(1,0,0)
+        if bus!=0 {
+            Bus.survive_disconnect(bus,0)
+            return Keyboard { bus,max:top,saved,last:saved }
+        }
+    }
+    warn(b"Keyboard unavailable. Playing sky only.\n")
+    k
+}
+
+pub fn level(value:u8, top:u32) -> u32 {
+    (value.to_u32()*top+127)/255
+}
+
+pub fn sync(mut k:Keyboard, keys:u8) -> bool needs { Bus } {
+    let next = level(keys,k.max)
+    if k.bus!=0 && next!=k.last {
+        if !set_led(k.bus,next) { return false }
+        k.last = next
+    }
+    true
+}
+
+// Always restore after acquiring the LED, including a failed update
+// whose bus reply might have timed out after the device changed.
+pub fn restore(k:Keyboard) needs { Bus, Gtk, Sys } {
+    if k.bus!=0 {
+        if !set_led(k.bus,k.saved) && !set_led(k.bus,k.saved) {
+            warn(b"Could not restore keyboard brightness.\n")
+        }
+        Gtk.unref(k.bus)
+    }
+}

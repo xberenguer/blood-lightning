@@ -1,0 +1,79 @@
+pub fn main() -> u8 {
+    provide { Sys,std.Unsafe } {
+        let input=std.ffi.Ptr.from_raw<u32>(2000000)
+        let seed=input.read_at(0).to_u64()
+        let age=input.read_at(1).to_u64()
+        let mask=input.read_at(2)
+        let control=input.read_at(3)
+        let mode=input.read_at(4)
+        let profile=input.read_at(5).to_u64()
+        let ordinal=input.read_at(6).to_u64()
+        let c=std.ffi.MutPtr.from_raw<Canvas>(2001000)
+        let art=std.ffi.MutPtr.from_raw<ArtData>(2002000)
+        let pulse=std.ffi.MutPtr.from_raw<Event>(2003000)
+        let result=std.ffi.MutPtr.from_raw<u32>(2004000)
+        if control==0 { c.write_at(0,canvas()) }
+        if control<=1 {
+            let a=open_sky(seed)
+            art.write_at(0,a)
+            let history=open_history()
+            let out=std.ffi.MutPtr.from_raw<u32>(2010000)
+            let e=next_event(event_seed(seed,0),0,true,0,0)
+            for i in 0..96u64 {
+                e=schedule(e,mut history)
+                out.write_at(i*5,e.start.to_u32())
+                out.write_at(i*5+1,e.duration.to_u32())
+                out.write_at(i*5+2,e.profile.to_u32())
+                out.write_at(i*5+3,e.rise.to_u32())
+                out.write_at(i*5+4,e.led.to_u32())
+                e=next_event(event_seed(seed,i+1),e.start+e.duration,false,e.cloud_run,e.rhythm)
+            }
+        }
+        let a=art.read_at(0)
+        if control<=2 {
+            let e=with_profile(next_event(event_seed(seed,0),0,true,0,0),profile)
+            // Recover the actual event from the chosen launch. History can
+            // replace a recently used pattern, so replay every scheduling step.
+            if ordinal>0 {
+                let history=open_history()
+                defer { close_history(history) }
+                e=next_event(event_seed(seed,0),0,true,0,0)
+                for i in 0..(ordinal+1) {
+                    if i>0 {
+                        e=next_event(event_seed(seed,i),e.start+e.duration,false,e.cloud_run,e.rhythm)
+                    }
+                    e=schedule(e,mut history)
+                }
+                if e.profile.to_u64()!=profile || e.start>=PAGE_TICKS { return 2 }
+            }
+            pulse.write_at(0,e)
+            prepare(a,e)
+            let trace=std.ffi.MutPtr.from_raw<u8>(2006000)
+            for i in 0..e.duration {
+                let p=event_cue(e,e.start+i)
+                trace.write_at(i*4,p.sky)
+                trace.write_at(i*4+1,p.bolt)
+                trace.write_at(i*4+2,p.keys)
+                trace.write_at(i*4+3,p.exposure.to_u8())
+            }
+        }
+        let e=pulse.read_at(0)
+        let tick=if mode==1 { age } else { e.start+age }
+        let q=event_cue(e,tick)
+        let flash=Cue { exposure:q.exposure, sky:if (mask&8)==0 { 0u8 } else { q.sky }, bolt:if (mask&16)==0 { 0u8 } else { q.bolt }, keys:q.keys }
+        let v=light_at(a,q.exposure)
+        result.write_at(0,e.start.to_u32())
+        result.write_at(1,e.duration.to_u32())
+        result.write_at(2,e.rise.to_u32())
+        result.write_at(3,a.plane.raw().to_u32())
+        result.write_at(4,v.glow.raw().to_u32())
+        result.write_at(5,v.bolt.raw().to_u32())
+        result.write_at(6,c.read_at(0).letters.raw().to_u32())
+        result.write_at(7,c.read_at(0).masks.raw().to_u32())
+        result.write_at(8,c.read_at(0).counts.raw().to_u32())
+        result.write_at(9,e.field.to_u32())
+        let dest=std.ffi.MutPtr.from_raw<u32>(3000000)
+        draw(c.read_at(0),a,tick,flash,dest)
+        return 0
+    }
+}

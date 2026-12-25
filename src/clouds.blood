@@ -1,0 +1,238 @@
+namespace lightning
+
+// A page only selects a window. Divide page*width+x into lattice index
+// and remainder in limbs, including the carry past the 64th bit.
+@derive(Copy)
+priv struct CloudX { high:u64, low:u64, seed:u64 }
+@derive(Copy)
+priv struct CloudGrid { high:u64, low:u64, seed:u64, t:f32 }
+
+priv fn cloud_grid(p:CloudX, step:u64) -> CloudGrid {
+    let n = ((p.high%step)<<32)+p.low
+    CloudGrid { high:p.high/step, low:n/step, seed:p.seed^(step*3266489917),
+                t:(n%step).to_f32()/step.to_f32() }
+}
+
+priv fn cloud_hash(v:u64) -> u64 {
+    let a = ((v^(v>>16))*2146121005)&4294967295
+    let b = ((a^(a>>15))*2221713035)&4294967295
+    b^(b>>16)
+}
+
+priv fn cloud_key(g:CloudGrid, k:u64) -> u64 {
+    let a = g.low+k
+    let b = g.high+(a>>32)
+    let c = b^g.seed
+    cloud_hash((a&4294967295)^cloud_hash((c&4294967295)^(c>>32))^(g.seed>>32))
+}
+
+priv fn cloud_random(k:u64, n:u64) -> f32 {
+    cloud_hash(k^((n*2246822519)&4294967295)).to_f32()*(1.0/2147483648.0)-1.0
+}
+
+// Unit variance after separable cubic B-spline reconstruction. Sum three
+// independent bytes for softer tails than uniformly distributed knots.
+priv fn cloud_knot(k:u64, j:u64) -> f32 {
+    let h = cloud_hash(k^((j*2246822519)&4294967295))
+    (((h&255)+((h>>8)&255)+((h>>16)&255)).to_f32()-382.5)*0.0163
+}
+
+priv fn cloud_spline(a:f32,b:f32,c:f32,d:f32,t:f32) -> f32 {
+    let l = a-2.0*b+c
+    let r = b-2.0*c+d
+    b+l*(1.0/6.0)+t*(0.5*(c-a)+t*(0.5*l+t*((r-l)*(1.0/6.0))))
+}
+
+// Reuse the four horizontal knots for an entire column of turbulence.
+priv fn cloud_band(f:std.ffi.MutPtr<f32>, p:CloudX, step:u64, start:u64, end:u64, tilt:u64) -> f32 needs { std.Unsafe } {
+    let g = cloud_grid(p,step)
+    let a = cloud_key(g,0)
+    let b = cloud_key(g,1)
+    let c = cloud_key(g,2)
+    let d = cloud_key(g,3)
+    for i in start..end {
+        let k = (i+tilt*(g.low>>1))&2147483647
+        f.write_at(i,cloud_spline(cloud_knot(a,k),cloud_knot(b,k),cloud_knot(c,k),cloud_knot(d,k),g.t))
+    }
+    tilt.to_f32()*0.5*((g.low&1).to_f32()+g.t)
+}
+
+priv fn cloud_at(f:std.ffi.MutPtr<f32>, base:u64, y:f32) -> f32 needs { std.Unsafe } {
+    let j = y.to_u64()
+    let i = base+j
+    cloud_spline(f.read_at(i),f.read_at(i+1),f.read_at(i+2),f.read_at(i+3),y-j.to_f32())
+}
+
+priv fn cloud_bell(z:f32) -> f32 {
+    let a = std.num.max(0.0,1.0-z*z*(1.0/9.0))
+    let b = a*a
+    b*b
+}
+
+// Each storm has a random position, depth, lift and rate of ascent.
+// Moving sums give broad position jitter while bounding adjacent gaps.
+@derive(Copy)
+priv struct CloudBank {
+    glow:f32, core:f32, height:f32, spread:f32, low:f32, high:f32, overlap:f32, drift:f32
+}
+
+priv fn cloud_bank(p:CloudX, layer:u64) -> CloudBank needs { Sys } {
+    if layer==0 { return CloudBank { glow:0.0, core:0.0, height:0.0, spread:0.0, low:0.0, high:0.0, overlap:0.0, drift:0.0 } }
+    let space = if layer==1 { 601u64 } else { 739u64 }
+    let g = cloud_grid(p,space)
+    let a = cloud_random(cloud_key(g,0),0)
+    let b = cloud_random(cloud_key(g,1),0)
+    let c = cloud_random(cloud_key(g,2),0)
+    let light:f32 = 0.0
+    let peak:f32 = 0.0
+    let h:f32 = 0.0
+    let width:f32 = 0.0
+    let lower:f32 = 0.0
+    let upper:f32 = 0.0
+    let overlap:f32 = 0.0
+    let drift:f32 = 0.0
+    for i in 0..6u64 {
+        let key = cloud_key(g,i+3)
+        let d = cloud_random(key,0)
+        let u = (g.t+2.5-i.to_f32()-0.13*(a+b+c+d))*space.to_f32()
+        a=b
+        b=c
+        c=d
+        let slope = cloud_random(key,1)
+        let lift = cloud_random(key,2)
+        let size = cloud_random(key,3)
+        let side = cloud_random(key,4)
+        if layer==1 {
+            let halo = cloud_bell((u-42.0*slope)/(102.0+5.0*size))
+            let spot = cloud_bell(u/(38.0+13.0*side))
+            let fall = cloud_bell((u+85.0*side)/(86.0+21.0*slope))
+            overlap += fall
+            drift += fall*size
+            light += halo*(2.0-halo)
+            peak += spot
+            h += spot*lift
+            lower += spot*slope
+            upper += halo*side
+        } else {
+            // Adjacent fronts can pass above one another. Keeping their
+            // altitude separate avoids a periodic rise and fall at the
+            // midpoint that a single blended height field would impose.
+            let m = cloud_bell((u-65.0)/(221.0+54.0*size))
+            let z = 14.0*lift-(42.0+11.0*side)*Sys.tanh(u*(0.0049+0.0022*slope))
+            if ((g.low+i)&1)==0 {
+                light += m
+                h += m*z
+            } else {
+                overlap += m
+                drift += m*z
+            }
+            width += m*cloud_random(key,5)
+            peak += cloud_bell((u+65.0*slope)/(96.0+35.0*side))
+            lower += cloud_bell((u+185.0+155.0*lift)/(89.0+32.0*slope))
+            upper += cloud_bell((u+222.0+153.0*side)/(105.0+43.0*lift))
+        }
+    }
+    CloudBank { glow:light, core:peak, height:h, spread:width, low:lower, high:upper, overlap, drift }
+}
+
+// July: broad, low-contrast stratus. The two curves are the height
+// profile of the first strip and the spread of its diffuse light.
+priv fn cloud_stratus(y:f32,a:f32,b:f32,c:f32,d:f32,e:f32,f:f32) -> f32 needs { Sys } {
+    let v = y+2.8*b+1.5*c
+    let top = cloud_bell((v+11.0)/33.0)
+    let deck = cloud_bell((v-104.0)/31.0)
+    let base = 65.0+38.4*top+4.1*cloud_bell((v-43.0)/23.0)+10.3*deck+10.8*cloud_bell((v-246.0)/24.0)
+    let gain = 4.6+10.0*cloud_bell((v-32.0)/42.0)-3.0*cloud_bell((v-213.0)/17.0)
+    let z = 0.49*a+0.31*b
+    base+gain*(1.44*Sys.tanh(0.95*z)+0.16*(z*z-1.0)*cloud_bell((v-53.0)/51.0))+
+        (1.0+1.28*top)*c+0.65*d+0.35*e+(0.24+0.19*top)*f
+}
+
+// Lyon: the backlit middle deck has a small hot core, a much broader
+// halo, and intermittent, optically thick scud between it and the eye.
+priv fn cloud_scud(k:CloudBank,y:f32,a:f32,b:f32,c:f32,d:f32,e:f32,f:f32) -> f32 needs { Sys } {
+    let v = y+10.8*a+3.9*b+1.52*c+0.51*d
+    let mid = cloud_bell((v-133.0)/73.0)
+    let halo = std.num.min(1.12,k.glow)*(1.0+0.028*a+0.046*b)
+    let hot = k.core*cloud_bell((v-125.0-26.0*k.height+4.4*c+2.1*d)/(31.0+4.0*k.low))
+    let scatter = k.overlap*cloud_bell((v-143.0+21.0*k.drift+6.0*c)/26.0)
+    let glow = hot*(32.0+8.0*b+8.0*c+4.0*d)+scatter*(16.0+10.0*k.drift)
+    let floor = 0.5+0.5*Sys.tanh((0.55*v+0.45*y-223.0-7.0*k.high)/4.6)
+    // Carry the broad backlight through to the cloud base.
+    let link = cloud_bell((y-237.0)/33.0)
+    let light = 102.0+link*14.0*(halo-0.53)+36.0*mid+(63.0-12.0*mid)*halo+glow-
+        (36.0+16.0*halo)*floor+(20.0-19.0*halo)*cloud_bell((y-214.0)/11.0)-(16.0-16.0*halo)*cloud_bell((0.4*v+0.6*y-190.0)/9.5)
+    let tissue = b*0.46+c*0.88+d*0.36+e*0.11+f*0.04
+    let veil = cloud_bell((v-184.0+5.0*b)/9.6)+0.93*cloud_bell((v-111.0+7.0*a)/19.0)
+    let shadow = (0.5+0.5*Sys.tanh(2.55*(tissue-0.77)))*veil
+    let grit = 0.81+0.61*halo+(2.1*k.core+2.1*k.overlap)*cloud_bell((y-52.0)/41.0)
+    light+1.7*a+(2.35*b+2.02*c+1.55*d+0.79*e+0.30*f)*grit-
+        (11.0+33.0*halo+45.0*hot+21.0*k.overlap)*shadow
+}
+
+// Beach: a slanting illuminated opening and two softer banks at
+// different heights. Turbulence displaces both flanks of the opening.
+priv fn cloud_shelf(k:CloudBank,y:f32,a:f32,b:f32,c:f32,d:f32,e:f32,f:f32) -> f32 needs { Sys } {
+    let v = y+5.2*a+4.5*b+2.24*c+0.94*d+0.32*e
+    let under = std.num.min(1.12,k.low)
+    let lower = cloud_bell((v-183.0-6.0*a)/24.0)
+    let upper = cloud_bell((v-64.0+7.0*b+3.0*c+0.9*d)/15.0)
+    let foot = 0.5+0.5*Sys.tanh((v-210.5+6.0*under)/7.4)
+    let top = cloud_bell((y+3.0)/34.0)
+    let base = 81.0-34.0*top+foot*(46.0+6.0*b+4.4*c)+(1.0-foot)*under*(46.0+4.5*c)*lower
+    let thick = std.num.max(7.0,12.9+2.6*k.spread+1.1*b+1.25*c)
+    let first = k.glow*cloud_bell((v-110.0-0.8*d-k.height/std.num.max(0.14,k.glow))/thick)
+    let second = k.overlap*cloud_bell((v-110.0+0.84*d-k.drift/std.num.max(0.14,k.overlap))/thick)
+    let rim = std.num.min(1.12,first+second)
+    let shine = (62.0+21.0*k.core+8.0*b+4.1*c)*rim
+    let bloom = std.num.min(1.0,k.high)*(61.0*upper+15.0*top)
+    let rough = 0.93+1.65*rim+1.3*upper*k.high
+    base+shine+bloom+2.8*a+1.9*b+rough*(1.68*c+0.91*d+0.48*e+0.17*f)
+}
+
+// Fill exactly 673 + 594 + 774 columns in each 2048-byte row. Keep
+// seed constant for a launch. Page n+1 starts at the following sample,
+// so the caller interpolates directly over the join with no crossfade.
+// The six turbulence bands run from background weather down to grain.
+// Cubic weights are nonnegative and sum to one, so the noise stays
+// within +/-3.12. Each scratch range includes its vertical warp margin
+// and three extra knots for cubic interpolation.
+pub fn generate_clouds(dst:std.ffi.MutPtr<u8>,seed:u64,page:u64) needs { Sys, std.Unsafe } {
+    let buf = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(560*4))
+    defer { Sys.free(buf.raw()) }
+    let offset:u64 = 0
+    for layer in 0..3u64 {
+        let width = if layer==0 { 673u64 } else if layer==1 { 594u64 } else { 774u64 }
+        let code = seed^(layer*3041712721)
+        for x in 0..width {
+            let lo = (page&4294967295)*width+x
+            // Shift the launch window independently of the storm spacing.
+            let origin = lo+code%613
+            let p = CloudX { high:(page>>32)*width+(origin>>32), low:origin&4294967295, seed:code }
+            let k = cloud_bank(p,layer)
+            let shear = if layer!=0 { 1u64 } else { 0u64 }
+            let _ = cloud_band(buf,p,if layer==0 { 89u64 } else { 163u64 },0,16,0)
+            let shift = cloud_band(buf,p,67,16,48,shear)
+            let slope = cloud_band(buf,p,if layer==1 { 25u64 } else { 31u64 },48,96,shear)
+            let flow = cloud_band(buf,p,14,96,180,if layer==1 { 1u64 } else { 0u64 })
+            let _ = cloud_band(buf,p,6,180,312,0)
+            let _ = cloud_band(buf,p,2,312,560,0)
+            for row in 0..238u64 {
+                let y = row.to_f32()
+                // Only the coarsest stratus band bends back with height.
+                // Top and bottom share broad weather, with independent detail.
+                let a = cloud_at(buf,0,3.2+(if layer==0 { y*(1.0-y/204.0)/44.0 } else { y/68.0 }))
+                let b = cloud_at(buf,16,5.7+y/23.0+0.42*a+shift)
+                let c = cloud_at(buf,48,6.0+(if layer==1 { y/10.2 } else { y/8.5 })+0.51*b+0.38*a+slope)
+                let d = cloud_at(buf,96,7.0+(if layer==1 { (237.0-y)/4.4 } else { y/3.85 })+0.55*c+0.57*b+flow)
+                let e = cloud_at(buf,180,7.0+y/2.1+0.45*d+0.53*c)
+                let f = cloud_at(buf,312,3.0+y/1.3+0.35*e)
+                let value = if layer==0 { cloud_stratus(y,a,b,c,d,e,f) }
+                    else if layer==1 { cloud_scud(k,y,a,b,c,d,e,f) }
+                    else { cloud_shelf(k,y,a,b,c,d,e,f) }
+                dst.write_at(2048*row+offset+x,std.num.clamp(value+0.5,0.0,255.0).to_u8())
+            }
+        }
+        offset+=width
+    }
+}

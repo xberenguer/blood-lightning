@@ -1,0 +1,109 @@
+namespace lightning
+
+pub const WIDTH:u64 = 2560
+pub const HEIGHT:u64 = 1664
+pub const COLS:u64 = 512
+pub const ROWS:u64 = 238
+pub const CELLS:u64 = 121856
+pub const FPS:u64 = 60
+pub const QUIET_STEP:u64 = 4
+pub const PAGE_TICKS:u64 = 324000
+pub const PAGE_BYTES:u64 = 487424
+
+@derive(Copy)
+pub struct Cue { exposure:u64, sky:u8, bolt:u8, keys:u8 }
+
+@derive(Copy)
+pub struct ArtData {
+    plane:std.ffi.Ptr<u8>, glow:std.ffi.MutPtr<u8>, bolt:std.ffi.MutPtr<u8>, seed:u64
+}
+
+pub fn launch_seed() -> u64 needs { Sys } {
+    (Sys.random(0,2147483647).to_u64()<<32) | Sys.random(0,2147483647).to_u64()
+}
+
+// Odd stride in a 64-bit space. No lookup in a repeating event list.
+pub fn event_seed(seed:u64,ordinal:u64) -> u64 {
+    let step = ordinal.wrapping_mul(11400714819323198485u64)
+    let a = seed.wrapping_add(step)
+    let b = (a^(a>>30)).wrapping_mul(13787848793156543929u64)
+    let c = (b^(b>>27)).wrapping_mul(10723151780598845931u64)
+    c^(c>>31)
+}
+
+pub fn fill_page(a:ArtData,n:u64) needs { Sys, std.Unsafe } {
+    generate_clouds(std.ffi.MutPtr.from_raw<u8>(a.plane.raw()+(n%4)*PAGE_BYTES),a.seed,n)
+}
+
+pub fn open_sky(seed:u64) -> ArtData needs { Sys, std.Unsafe } {
+    let a = ArtData { plane:std.ffi.Ptr.from_raw<u8>(Sys.alloc(PAGE_BYTES*4)),
+        glow:std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS*6)),
+        bolt:std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS*6)),seed }
+    for n in 0..3u64 { fill_page(a,n) }
+    a
+}
+
+// Views share the owning buffers. Only the original ArtData is freed.
+pub fn light_at(a:ArtData,stage:u64) -> ArtData needs { std.Unsafe } {
+    if stage<=1 { return a }
+    let offset = (stage-1)*CELLS
+    ArtData { plane:a.plane,seed:a.seed,
+        glow:std.ffi.MutPtr.from_raw<u8>(a.glow.raw()+offset),
+        bolt:std.ffi.MutPtr.from_raw<u8>(a.bolt.raw()+offset) }
+}
+
+// Prepare before the attack. One warp seed keeps the same position and
+// handedness throughout a branching sequence, even if playback skips a tick.
+pub fn prepare(a:ArtData,e:Event) needs { Sys, std.Unsafe } {
+    let n=stage_count(e)
+    let _ = Sys.clear(a.bolt.raw(),0,CELLS*n)
+    if e.visible {
+        for i in 0..n {
+            let view=light_at(a,i+1)
+            discharge(view.glow,view.bolt,e.seed,e.field.to_u64()+i)
+        }
+    } else { diffuse(a.glow,e.seed,e.field.to_u64()) }
+}
+
+pub fn close_sky(a:ArtData) needs { Sys, std.Unsafe } {
+    Sys.free(a.plane.raw())
+    Sys.free(a.glow.raw())
+    Sys.free(a.bolt.raw())
+}
+
+// Use separate clocks so a run of cloud flashes never shortens the
+// interval between two similar forks. Profiles 0..485 are diffuse.
+@derive(Copy)
+pub struct History {
+    until:std.ffi.MutPtr<u64>, visible:u64, clouds:u64
+}
+
+pub fn open_history() -> History needs { Sys,std.Unsafe } {
+    History { until:std.ffi.MutPtr.from_raw<u64>(Sys.alloc(780*8)),visible:0,clouds:0 }
+}
+
+pub fn close_history(h:History) needs { Sys,std.Unsafe } {
+    Sys.free(h.until.raw())
+}
+
+// The two cooldowns cover approximately the same amount of storm time.
+// Reselect the whole profile (including its timing) when the proposed
+// family is too recent. The type, gap and fresh seed never change.
+pub fn schedule(e:Event,mut h:History) -> Event needs { std.Unsafe } {
+    let first=if e.visible { 486u64 } else { 0u64 }
+    let size=if e.visible { 294u64 } else { 486u64 }
+    let cooldown=if e.visible { 270u64 } else { 446u64 }
+    let count=if e.visible { h.visible } else { h.clouds }
+    let slot=e.profile.to_u64()
+    if h.until.read_at(slot)>count {
+        let rank=event_seed(e.seed,601)%(size-std.num.min(cooldown,count))
+        for index in first..(first+size) {
+            if h.until.read_at(index)>count { continue }
+            if rank==0 { slot=index; break }
+            rank-=1
+        }
+    }
+    h.until.write_at(slot,count+cooldown+1)
+    if e.visible { h.visible+=1 } else { h.clouds+=1 }
+    if slot==e.profile.to_u64() { e } else { with_profile(e,slot) }
+}

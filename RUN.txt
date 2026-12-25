@@ -1,0 +1,12 @@
+Blood Lightning — procedural edition for ARM64 Linux
+
+./blood-lightning             Preview window with no keyboard writes.
+./blood-lightning wallpaper   Wayland background with synchronized keyboard lighting.
+
+Contains flashes. Keyboard pulses can reach maximum brightness.
+Run only one wallpaper process at a time. Press Ctrl+C in its terminal
+to quit and restore the prior LED level. A forced kill can prevent cleanup.
+
+Uses system GTK 4, gtk4-layer-shell, Cairo, GLib, GIO,
+liblzma and libm. Wallpaper requires Wayland layer shell. Keyboard sync uses logind
+and kbd_backlight. Keep the credits and licenses with this copy.

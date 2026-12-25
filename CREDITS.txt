@@ -1,0 +1,80 @@
+Blood Lightning
+
+Photographic credits inherited from ASCII Lightning
+
+The original cloud layers and 24 original designs adapt seven recordings under
+Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+
+Changes include cropping, exposure selection, layering, lighting,
+retiming, coloring, animation and rendering as text. Audio was removed.
+
+Lightning strikes in slow motion (240fps) in Muurame, Finland
+MrNousia
+https://commons.wikimedia.org/wiki/File:Lightning_strikes_in_slow_motion_%28240fps%29_in_Muurame,_Finland.webm
+
+Lightning in Slow Motion (Free to Use HD Stock Video Footage)
+Jeffrey Beach (Beachfront B-Roll)
+https://www.beachfrontbroll.com/2014/12/FreeLightningStockFootage.html?m=0
+https://commons.wikimedia.org/wiki/File:Lightning_in_Slow_Motion_%28Free_to_Use_HD_Stock_Video_Footage%29.webm
+
+Lightning Storm in Rolla
+sterwing (https://www.youtube.com/user/sterwing)
+https://commons.wikimedia.org/wiki/File:Lightning_Storm_in_Rolla.webm
+
+Chasse aux orages inoubliable, cellules très électrique! (26 juillet 2013)
+Silva Creaturae
+https://commons.wikimedia.org/wiki/File:Chasse_aux_orages_inoubliable,_cellules_tr%C3%A8s_%C3%A9lectrique!_%2826_juillet_2013%29.webm
+
+Chasse aux orages (7 août 2015) - Ambiance chaotique en Meuse
+Silva Creaturae
+https://commons.wikimedia.org/wiki/File:Chasse_aux_orages_%287_ao%C3%BBt_2015%29_-_Ambiance_chaotique_en_Meuse.webm
+
+Orage multicellulaire, Annecy (le 30 août 2016)
+éric Manzi
+https://commons.wikimedia.org/wiki/File:Orage_multicellulaire,_Annecy_%28le_30_ao%C3%BBt_2016%29.webm
+
+Orage Lyon 24 juin 2016
+lcf34
+https://commons.wikimedia.org/wiki/File:Orage_Lyon_24_juin_2016.webm
+
+Character grid and color treatment adapted from Living ASCII by Yusen.
+https://github.com/yusen-dev/living-ascii
+MIT license, copyright (c) 2026 Yusen. See LICENSES/Living-ASCII.txt.
+https://github.com/yusen-dev/living-ascii/blob/510bd644e88d37a40a0143e8c926ad989f60da32/LICENSE
+
+The project's original contributions are dedicated to the public domain
+under CC0 1.0 Universal. No credit to the editor is required.
+https://creativecommons.org/publicdomain/zero/1.0/
+The recording credits and license above still apply to the artwork.
+
+Live version
+Cloud strips and exposure maps are sampled from the original ASCII Lightning
+renderer. The loop uses continuous scrolling, a fixed bitmap alphabet and a
+shared clock for the sky and keyboard. The original events use brightness
+measurements from the earlier film. Its public domain dedication applies
+to the original project's contributions. A license for the new code has
+yet to be selected.
+
+Additional photography for the 90-minute sequence
+The 756 additions are adapted from Hugh Hunt (2020), Dataset of
+photographed lightning events attaching to and around the Brixton tower,
+Johannesburg, South Africa for the 2015-2016 thunderstorm season.
+Mendeley Data, V1, https://doi.org/10.17632/44vkdvrn67.1
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+The source files are identified in SOURCES.csv by archive path, local
+timestamp, frame number and SHA-256. Changes include selecting a peak and
+a quiet reference, isolating the light, cropping, masking, smoothing, tonal
+mapping, sampling surrounding frames, retiming, and deriving the keyboard
+response. The colours, timing and ASCII rendering are artistic adaptations.
+The source clips and their audio are not distributed with this program.
+
+Blood runtime portions are covered by LICENSES/Blood.txt.
+
+Blood Lightning, procedural edition
+Statistical models of cloud texture, channel topology, diffusion, event
+timing and the keyboard pulse were fitted to the full-detail project.
+This version creates its fields in memory. It carries a 5 × 7 alphabet
+with seed 230717 and compact model parameters. It contains no footage.

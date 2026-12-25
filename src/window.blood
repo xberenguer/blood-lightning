@@ -1,0 +1,132 @@
+namespace lightning
+
+// GTK and Wayland handles are opaque, pointer-sized values on Linux ARM64.
+pub extern service Gtk {
+    fn init() -> i32 = "gtk_init_check"
+    fn create() -> u64 = "gtk_window_new"
+    fn title(win:u64, title:std.ffi.CStr) = "gtk_window_set_title"
+    fn size(win:u64, w:i32,h:i32) = "gtk_window_set_default_size"
+    fn picture() -> u64 = "gtk_picture_new"
+    fn fit(pic:u64, mode:i32) = "gtk_picture_set_content_fit"
+    fn child(win:u64,pic:u64) = "gtk_window_set_child"
+    fn present(win:u64) = "gtk_window_present"
+    fn destroy(win:u64) = "gtk_window_destroy"
+    fn hide_close(win:u64,hide:i32) = "gtk_window_set_hide_on_close"
+    fn visible(win:u64) -> i32 = "gtk_widget_get_visible"
+    fn iterate(context:u64,block:i32) -> i32 = "g_main_context_iteration"
+    fn bytes(data:u64,count:u64) -> u64 = "g_bytes_new_take"
+    fn release_bytes(data:u64) = "g_bytes_unref"
+    fn texture(w:i32,h:i32,format:i32,b:u64,stride:u64) -> u64 = "gdk_memory_texture_new"
+    fn paint(pic:u64,texture:u64) = "gtk_picture_set_paintable"
+    fn unref(object:u64) = "g_object_unref"
+    fn supported() -> i32 = "gtk_layer_is_supported"
+    fn layer_init(w:u64) = "gtk_layer_init_for_window"
+    fn layer_name(w:u64,name:std.ffi.CStr) = "gtk_layer_set_namespace"
+    fn layer_level(w:u64,n:i32) = "gtk_layer_set_layer"
+    fn layer_edge(w:u64,n:i32,v:i32) = "gtk_layer_set_anchor"
+    fn realize(w:u64) = "gtk_widget_realize"
+    fn no_focus(w:u64,mode:i32) = "gtk_layer_set_keyboard_mode"
+    fn zone(w:u64,zone:i32) = "gtk_layer_set_exclusive_zone"
+    fn surface(w:u64) -> u64 = "gtk_native_get_surface"
+    fn empty_area() -> u64 = "cairo_region_create"
+    fn input(s:u64,r:u64) = "gdk_surface_set_input_region"
+    fn release_region(r:u64) = "cairo_region_destroy"
+}
+
+priv fn present_frame(pic:u64,c:Canvas,a:ArtData,tick:u64,flash:Cue) needs { Sys, Gtk, std.Unsafe } {
+    // Hand the finished buffer to GTK. No extra framebuffer copy.
+    let pixels = std.ffi.MutPtr.from_raw<u32>(Sys.alloc(WIDTH*HEIGHT*4))
+    draw(c,a,tick,flash,pixels)
+    let bytes = Gtk.bytes(pixels.raw(),WIDTH*HEIGHT*4)
+    let tex = Gtk.texture(2560,1664,2,bytes,WIDTH*4)
+    Gtk.paint(pic,tex)
+    Gtk.unref(tex)
+    Gtk.release_bytes(bytes)
+}
+
+pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std.Unsafe } {
+    if Gtk.init()==0 { warn(b"No display.\n"); return 1 }
+    if background && Gtk.supported()==0 { warn(b"Wayland layer shell required.\n"); return 1 }
+    let win = Gtk.create()
+    defer { Gtk.destroy(win) }
+    Gtk.title(win,c"Blood Lightning")
+    Gtk.hide_close(win,1)
+    if background {
+        Gtk.layer_init(win)
+        Gtk.layer_name(win,c"blood-lightning")
+        Gtk.layer_level(win,1)
+        Gtk.no_focus(win,0)
+        for side in 0..4u64 { Gtk.layer_edge(win,side.to_i32(),1) }
+        Gtk.zone(win,-1)
+    } else {
+        Gtk.size(win,1024,666)
+    }
+    let pic = Gtk.picture()
+    Gtk.fit(pic,2)
+    Gtk.child(win,pic)
+    let history = open_history()
+    defer { close_history(history) }
+    let ordinal:u64 = 0
+    let storm = next_event(event_seed(a.seed,ordinal),0,true,0,0)
+    storm = schedule(storm,mut history)
+    prepare(a,storm)
+    present_frame(pic,c,a,0,event_cue(storm,0))
+    if background {
+        Gtk.realize(win)
+        let empty = Gtk.empty_area()
+        Gtk.input(Gtk.surface(win),empty)
+        Gtk.release_region(empty)
+    }
+    Gtk.present(win)
+    let k = keyboard(background)
+    defer { restore(k) }
+    let begin = Sys.now()
+    let next:u64 = 0
+    let page:u64 = 0
+    while Gtk.visible(win)!=0 {
+        for _ in 0..16u64 { if Gtk.iterate(0,0)==0 { break } }
+        if stopping() || Gtk.visible(win)==0 { break }
+        let elapsed = Sys.now()-begin
+        if elapsed<next {
+            Sys.sleep(std.num.min(16000,next-elapsed))
+            continue
+        }
+        let frame = elapsed*FPS/1000000
+        let tick = frame
+        // Prepare all paths in the quiet gap. Drawing a pulse reads the
+        // stage for this exact tick, regardless of earlier skipped frames.
+        if tick>=storm.start+storm.duration {
+            while tick>=storm.start+storm.duration {
+                ordinal+=1
+                storm = next_event(event_seed(a.seed,ordinal),storm.start+storm.duration,false,storm.cloud_run,storm.rhythm)
+                storm = schedule(storm,mut history)
+            }
+            prepare(a,storm)
+        }
+        // A long process stop can pass one or more cache refreshes.
+        // Catch up before sampling. At most three new pages are needed.
+        let current = tick/PAGE_TICKS
+        if current>page+2 { page=current-3 }
+        while page<current {
+            fill_page(a,page+3)
+            page+=1
+        }
+        let flash = event_cue(storm,tick)
+        if frame!=0 { present_frame(pic,c,a,tick,flash) }
+        if !sync(mut k,flash.keys) {
+            warn(b"Keyboard write failed. Stopping.\n")
+            return 1
+        }
+        // At most four ticks between quiet updates. Use absolute
+        // deadlines so a late frame never stretches the pulse.
+        // Three pages cover the viewport at the narrowest strip width.
+        // Seed the fourth (future) page well before it can enter the frame.
+        if page==current && tick<storm.start && storm.start-tick>10 {
+            fill_page(a,page+3)
+            page+=1
+        }
+        let step = if tick<storm.start { std.num.min(QUIET_STEP,storm.start-tick) } else { 1u64 }
+        next = ((frame+step)*1000000+FPS-1)/FPS
+    }
+    0
+}

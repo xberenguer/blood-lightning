@@ -1,0 +1,210 @@
+namespace lightning
+
+// Adapted from the Living ASCII light model by Yusen (MIT, see LICENSES).
+// Precompute inks by luminance and occupied pixels so a flash only changes
+// one palette index per character. The alphabet and grid never move.
+@derive(Copy)
+pub struct Paint { ink: u32, paper: u32, luma: f32 }
+
+priv fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let f = std.num.clamp((x-a)/(b-a),0.0,1.0)
+    f*f*(3.0 - 2.0*f)
+}
+
+priv fn byte(v: f32) -> u32 {
+    (std.num.clamp(v,0.0,1.0)*255.0+0.5).to_u32()
+}
+
+priv fn rgba(r: f32,g: f32,b: f32) -> u32 {
+    byte(r) | (byte(g)<<8) | (byte(b)<<16) | 4278190080
+}
+
+priv fn channel(a: u32, b: u32, shift: u32, t: f32) -> f32 {
+    let x = ((a>>shift)&255).to_f32()
+    let y = ((b>>shift)&255).to_f32()
+    (x+(y-x)*t)/255.0
+}
+
+priv fn paint(level: u64, area: u64) -> Paint {
+    let stops:[u32;11] = [0x04030cu32,0x0d091d,0x1b1436,0x312153,0x543977,0x78559c,0x9d7dc1,0xbda5df,0xd4c7f9,0xede8ff,0xffffff]
+    let pos = level.to_f32()*10.0/1023.0
+    let n = std.num.min(pos.to_u64(),9)
+    let f = pos - n.to_f32()
+    let r = channel(stops[n],stops[n+1],16,f)
+    let g = channel(stops[n],stops[n+1],8,f)
+    let b = channel(stops[n],stops[n+1],0,f)
+    let l = 0.2126*r+0.7152*g+0.0722*b
+    let sat = 120.0/100.0
+    let dull = (120.0-100.0)/100.0
+    let boost = 106.0/100.0
+    r = std.num.clamp((sat*r-dull*l)*boost,0.0,1.0)
+    g = std.num.clamp((sat*g-dull*l)*boost,0.0,1.0)
+    b = std.num.clamp((sat*b-dull*l)*boost,0.0,1.0)
+    let z = 0.2126*r+0.7152*g+0.0722*b
+    r = 0.97*r + 0.03*z
+    g = 0.97*g + 0.03*z
+    b = 0.97*b + 0.03*z
+    let cover = area.to_f32()/35.0
+    let peak = std.num.max(b,std.num.max(g,r))
+    let target = z*(0.82+0.17*smooth(0.15,0.7,z))
+    let v = std.num.min(1.0,std.num.min(peak*(2.0-0.7*smooth(0.2,0.7,z)),target*peak/std.num.max(0.0001,cover*z)))
+    // Match the softer stroke contrast of the reference in deep shadow.
+    v = v*(0.985+(1.0-0.985)*smooth(0.15,0.4,z))
+    let warm = (35.0/100.0)*smooth(0.75,1.0,v)
+    let glow = warm*v*z/peak
+    let gain = v*(1.0-warm)/peak
+    let fill = std.num.clamp((target-cover*(v*z/peak-0.0045*glow))/std.num.max(0.00001,(1.0-cover)*z),0.0,1.0/peak)
+    // The reference has softer color edges than brightness edges. Share
+    // chroma across the cell while keeping the luminance of each stroke.
+    let contrast = gain-fill
+    let bleed = 0.72-0.35*smooth(0.15,0.5,z)
+    let ink = (1.0-cover)*contrast*bleed
+    let paper = cover*contrast*bleed
+    let fg = rgba(r*gain+1.04*glow+(z-r)*ink,g*gain+glow+(z-g)*ink,b*gain+0.82*glow+(z-b)*ink)
+    let bg = rgba(r*fill+(r-z)*paper,g*fill+(g-z)*paper,b*fill+(b-z)*paper)
+    Paint { ink:fg, paper:bg, luma:z }
+}
+
+priv fn dim(color: u32, f: f32) -> u32 {
+    let r = ((color&255).to_f32()*f+0.5).to_u32()
+    let g = (((color>>8)&255).to_f32()*f+0.5).to_u32()
+    let b = (((color>>16)&255).to_f32()*f+0.5).to_u32()
+    r | (g<<8) | (b<<16) | 4278190080
+}
+
+// Reproduce the printable character sequence for seed 230717.
+// PCG XSL RR 128/64. Base 65536 keeps all intermediate products in u64.
+// This fixed stream has no rejected draws in its first 121856 values.
+priv fn layout(dst:std.ffi.MutPtr<u8>) needs { std.Unsafe } {
+    let state:[u64;8] = [404,14352,21721,1337,17426,13051,19632,40563]
+    let mul:[u64;8] = [63045,40908,57188,17285,23972,8134,60677,9056]
+    let add:[u64;8] = [41379,28320,38477,48587,33999,39433,29611,31853]
+    for i in 0..(CELLS/2) {
+        let digits:[u64;8] = [0,0,0,0,0,0,0,0]
+        let carry:u64 = 0
+        for j in 0..8u64 {
+            let a = carry+add[j]
+            for k in 0..(j+1) { a+=state[k]*mul[j-k] }
+            digits[j] = a&65535
+            carry = a>>16
+        }
+        for k in 0..8u64 { state[k]=digits[k] }
+        let bits = (state[0]^state[4]) | ((state[1]^state[5])<<16) | ((state[2]^state[6])<<32) | ((state[3]^state[7])<<48)
+        let shift = state[7]>>10
+        let word = (bits>>shift)|(bits<<((64-shift)&63))
+        dst.write_at(i*2,(((word&4294967295)*94)>>32).to_u8())
+        dst.write_at(i*2+1,(((word>>32)*94)>>32).to_u8())
+    }
+}
+
+@derive(Copy)
+pub struct Tensor { a:f32, b:f32, energy:f32, light:f32 }
+
+@derive(Copy)
+pub struct Canvas {
+    palette:std.ffi.MutPtr<Paint>, tones:std.ffi.MutPtr<u32>,
+    shade:std.ffi.MutPtr<f32>, letters:std.ffi.MutPtr<u8>, masks:std.ffi.MutPtr<u8>,
+    counts:std.ffi.MutPtr<u8>, levels:std.ffi.MutPtr<f32>, edges:std.ffi.MutPtr<Tensor>
+}
+
+pub fn canvas() -> Canvas needs { std.Unsafe, Sys } {
+    let c = Canvas {
+        palette:std.ffi.MutPtr.from_raw<Paint>(Sys.alloc(std.mem.size_of<Paint>()*36*1024)),
+        tones:std.ffi.MutPtr.from_raw<u32>(Sys.alloc(CELLS*4)),
+        shade:std.ffi.MutPtr.from_raw<f32>(Sys.alloc(CELLS*4)),
+        letters:std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS)),
+        masks:std.ffi.MutPtr.from_raw<u8>(Sys.alloc(3290)),
+        counts:std.ffi.MutPtr.from_raw<u8>(Sys.alloc(94)),
+        levels:std.ffi.MutPtr.from_raw<f32>(Sys.alloc(CELLS*4)),
+        edges:std.ffi.MutPtr.from_raw<Tensor>(Sys.alloc(CELLS*std.mem.size_of<Tensor>()))
+    }
+    for i in 0..3290u64 {
+        let bit = (GLYPHS[i/8]>>(i%8).to_u8())&1
+        c.masks.write_at(i,bit)
+        c.counts.write_at(i/35,c.counts.read_at(i/35)+bit)
+    }
+    for i in 0..36864u64 { c.palette.write_at(i,paint(i%1024,i/1024)) }
+    layout(c.letters)
+    for i in 0..CELLS {
+        let x = i%COLS
+        let y = i/COLS
+        let u = ((x.to_f32()+0.5)/512.0-0.5)*1.15
+        let v = ((y.to_f32()+0.5)/238.0-0.5)*0.85
+        c.shade.write_at(i,1.0-0.22*Sys.power(std.num.min(1.0,(u*u+v*v)*2.4),1.6))
+    }
+    c
+}
+
+pub fn close_canvas(c:Canvas) needs { Sys } {
+    Sys.free(c.palette.raw())
+    Sys.free(c.tones.raw())
+    Sys.free(c.shade.raw())
+    Sys.free(c.letters.raw())
+    Sys.free(c.masks.raw())
+    Sys.free(c.counts.raw())
+    Sys.free(c.levels.raw())
+    Sys.free(c.edges.raw())
+}
+
+// Work in continuous luminance so the palette cannot flash a letter on
+// and off as two adjacent cells round to the same color.
+priv fn gradients(c:Canvas) needs { std.Unsafe } {
+    let l = c.levels
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let i = y*COLS+x
+            let left = if x==0 { i } else { i-1 }
+            let right = if x+1==COLS { i } else { i+1 }
+            let up = if y==0 { i } else { i-COLS }
+            let down = if y+1==ROWS { i } else { i+COLS }
+            let dx = (l.read_at(right)-l.read_at(left))*(if x==0 || x+1==COLS { 1.0 } else { 0.5 })
+            let dy = (l.read_at(down)-l.read_at(up))*(if y==0 || y+1==ROWS { 1.0 } else { 0.5 })
+            c.edges.write_at(i,Tensor { a:dy*dy-dx*dx, b:2.0*dx*dy, energy:dx*dx+dy*dy, light:l.read_at(i) })
+        }
+    }
+}
+
+// Sum a 3 by 3 structure tensor with repeated samples at the boundaries.
+// A faint stroke needs a consistent local direction to be visible.
+priv fn edge(c:Canvas,x:u64,y:u64) -> bool needs { std.Unsafe } {
+    let a:f32 = 0.0
+    let b:f32 = 0.0
+    let power:f32 = 0.0
+    for row in y..(y+3) {
+        let j = (if row==0 { 0u64 } else { std.num.min(row-1,ROWS-1) })*COLS
+        for col in x..(x+3) {
+            let v = c.edges.read_at(j+(if col==0 { 0u64 } else { std.num.min(col-1,COLS-1) }))
+            a+=v.a
+            b+=v.b
+            power+=v.energy
+        }
+    }
+    power>0.0000001 && a*a+b*b>0.09*power*power
+}
+
+pub fn draw(c:Canvas,a:ArtData,tick:u64,flash:Cue,pixels:std.ffi.MutPtr<u32>) needs { std.Unsafe, Sys } {
+    field(light_at(a,flash.exposure),tick,flash,c)
+    gradients(c)
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let i = y*COLS+x
+            let n = c.letters.read_at(i).to_u64()
+            let z = c.edges.read_at(i).light
+            // Inverse smoothstep thresholds for v > .03 and v^1.3 >= .1.
+            let empty = z<0.082916 || (z<0.209713 && !edge(c,x,y))
+            let area = if empty { 0u64 } else { c.counts.read_at(n).to_u64() }
+            let p = c.palette.read_at(1024*area+c.tones.read_at(i).to_u64())
+            let shade = c.shade.read_at(i)
+            let bg = dim(p.paper,shade)
+            let fg = if empty { bg } else { dim(p.ink,shade) }
+            let top = if y==0 { 2u64 } else { 0u64 }
+            for r in top..7u64 {
+                let base = (7*y+r-2)*WIDTH+x*5
+                let mask = n*35+r*5
+                for u in 0..5u64 {
+                    pixels.write_at(base+u,if c.masks.read_at(mask+u)==1 { fg } else { bg })
+                }
+            }
+        }
+    }
+}

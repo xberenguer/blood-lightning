@@ -1,0 +1,116 @@
+namespace lightning
+
+priv fn dark(c:Cue) -> bool {
+    c.exposure==0 && c.sky==0 && c.keys==0 && c.bolt==0
+}
+
+test "launch is quiet for three seconds or longer and varies with seed" {
+    let lo=1260u64
+    let hi=0u64
+    for seed in 0..4096u64 {
+        let e=next_event(seed,0,true,0,0)
+        assert e.seed==seed
+        assert e.start>=3*FPS && e.start<=1260
+        lo=std.num.min(lo,e.start)
+        hi=std.num.max(hi,e.start)
+        assert dark(event_cue(e,0))
+        assert dark(event_cue(e,e.start-1))
+    }
+    assert hi-lo>900
+}
+
+test "absolute ticks, deterministic replay, exclusive end and old seam" {
+    for seed in [0u64,1,0x8000000000000000,0xffffffffffffffff] {
+        for end in [0u64,323999,324000,0x10000000000] {
+            let a=next_event(seed,end,false,0,0)
+            let b=next_event(seed,end,false,0,0)
+            assert a.seed==seed && b.seed==seed
+            assert a.start==b.start && a.visible==b.visible && a.duration==b.duration
+            assert a.start>=end+24 && a.start<=end+1260
+            assert dark(event_cue(a,a.start-1))
+            assert dark(event_cue(a,a.start+a.duration))
+            assert dark(event_cue(a,a.start+324000))
+            assert dark(event_cue(a,0xffffffffffffffff))
+            for i in 0..a.duration {
+                let u=event_cue(a,a.start+i)
+                let v=event_cue(b,b.start+i)
+                assert u.exposure==v.exposure && u.exposure>=1 && u.exposure<=stage_count(a)
+                assert u.sky==v.sky && u.bolt==v.bolt && u.keys==v.keys
+            }
+        }
+    }
+}
+
+test "full envelopes, burst distribution and mix across more than 180 hours" {
+    let end=0u64
+    let bolts=0u64
+    let clouds=0u64
+    let rapid=0u64
+    let rhythm=0u64
+    let pairs=0u64
+    let twice=0u64
+    let tails=0u64
+    let multi=0u64
+    let ticks=0u64
+    let lit=0u64
+    let glow=0u64
+    let keys=0u64
+    let fast=0u64
+    let slow=0u64
+    for seed in 0..100000u64 {
+        let e=next_event(seed,end,seed==0,clouds,rhythm)
+        rhythm=e.rhythm
+        assert e.seed==seed && e.duration>=46 && e.duration<=72
+        assert e.start>=end+24 && e.start<=end+1260
+        if e.start-end<=120 { rapid+=1; pairs+=1 } else { rapid=0 }
+        if e.start-end==24 { fast+=1 }
+        if e.start-end==1260 { slow+=1 }
+        if e.visible {
+            bolts+=1
+            if clouds==2 { twice+=1 }
+            clouds=0
+        } else { clouds+=1 }
+        assert clouds==e.cloud_run && rapid==(e.rhythm&7)
+        assert clouds<=4 && rapid<=4
+        assert e.rise>=8 && e.rise<=30 && e.duration-e.rise>=31
+        if e.rise==30 { multi+=1 }
+        let h=event_cue(e,e.start+e.rise)
+        assert h.sky>60 && h.keys>90
+        if e.visible { assert h.bolt>=200 }
+        for i in 0..e.duration {
+            let c=event_cue(e,e.start+i)
+            assert c.exposure>=1 && c.exposure<=stage_count(e)
+            if !e.visible { assert c.bolt==0 }
+            if c.sky==0 && c.bolt==0 && c.keys>0 && i>e.rise { tails+=1 }
+            lit+=c.bolt.to_u64()
+            glow+=c.sky.to_u64()
+            keys+=c.keys.to_u64()
+        }
+        end=e.start+e.duration
+        ticks+=e.duration
+        assert dark(event_cue(e,end))
+    }
+    assert fast>0 && slow>0 && tails>0
+    assert multi>70 && multi<190
+    assert end>41000000 && end<42100000
+    assert ticks>5250000 && ticks<5350000
+    assert bolts>37000 && bolts<38400
+    assert pairs>34000 && pairs<35300
+    assert twice>21400 && twice<23400
+    assert lit>96000000 && lit<103000000
+    assert glow>208000000 && glow<219000000
+    assert keys>285000000 && keys<303000000
+}
+
+test "run counts are explicit and the origin never changes a measured gap" {
+    for i in 0..2048u64 {
+        let a=next_event(i,0,false,i%5,(i/5)%5)
+        let b=next_event(i,1000003,false,i%5,(i/5)%5)
+        assert b.start==a.start+1000003
+        assert a.visible==b.visible && a.duration==b.duration
+        assert a.cloud_run==b.cloud_run && a.rhythm==b.rhythm
+        let found=false
+        for g in [24u64,34,41,56,60,82,97,101,161,192,226,233,247,256,318,355,396,469,579,580,633,767,1031,1190,1260] { if a.start==g { found=true } }
+        assert found
+    }
+}

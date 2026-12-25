@@ -1,0 +1,293 @@
+namespace lightning
+
+// A profile holds low-frequency light coefficients and a variable number
+// of paths. Each bend has subcell coordinates, intensity and width.
+// All paths in a flash share the same warp, including detached tendrils.
+@derive(Copy)
+priv struct Knot { x:f32,y:f32,amp:f32,r:f32 }
+
+@derive(Copy)
+priv struct Shape { seed:u64, base:u64, flip:f32, scale:f32, dx:f32, dy:f32 }
+
+priv fn jitter(seed:u64,j:u64) -> f32 {
+    (event_seed(seed,j)>>40).to_f32()*(2.0/16777216.0)-1.0
+}
+
+priv fn param(s:Shape,j:u64) -> f32 { PROFILES[s.base+j].to_f32() }
+
+priv fn warp(seed:u64,x:f32,y:f32) -> f32 {
+    let col = (x/52.0).to_u64()
+    let row = (y/40.0).to_u64()
+    let f = x/52.0-col.to_f32()
+    let g = y/40.0-row.to_f32()
+    let n = col+12*row
+    let a = jitter(seed,n)*(1.0-f)+jitter(seed,n+1)*f
+    let b = jitter(seed,n+12)*(1.0-f)+jitter(seed,n+13)*f
+    a*(1.0-g)+b*g
+}
+
+priv fn word(index:u64) -> u64 {
+    PROFILES[index].to_u64()+256*PROFILES[index+1].to_u64()
+}
+
+priv fn point(s:Shape,i:u64) -> Knot {
+    let u = word(s.base+i).to_f32()/32.0
+    let v = word(s.base+i+2).to_f32()/32.0
+    let power = param(s,i+4)/170.0
+    let width = param(s,i+5)/48.0
+    let a = warp(s.seed,u,v)
+    let b = warp(s.seed^911,u,v)
+    let x = 256.0+s.flip*(s.scale*(u-256.0)+a*10.0)+s.dx
+    let y = 119.0+s.scale*(v-119.0)+b*7.0+s.dy
+    // Keep ends which pass out of view extended beyond the boundary.
+    if u<=2.0 { x=256.0-260.0*s.flip }
+    if u>=508.0 { x=256.0+260.0*s.flip }
+    if v<=2.0 { y= -3.0 }
+    if v>=235.0 { y=241.0 }
+    Knot { x, y, amp:std.num.clamp(power+0.043*a,0.09,1.0),
+        r:width*(1.0+0.078*b) }
+}
+
+// Split a coarse segment along its normal. The small high-frequency terms
+// make corners irregular without making the channel a regular sawtooth.
+priv fn split_line(buf:std.ffi.MutPtr<Knot>,n:u64,rough:f32,key:u64) needs { std.Unsafe } {
+    let step:u64 = 8
+    while step>1 {
+        let i:u64 = 0
+        while i<n {
+            let p = buf.read_at(i)
+            let q = buf.read_at(i+step)
+            let m = i+step/2
+            let shift = (jitter(key,2*m)+jitter(key,2*m+1))*rough
+            let amp = std.num.clamp(0.5*(p.amp+q.amp)+jitter(key,900+m)*0.077,0.065,1.0)
+            buf.write_at(m,Knot { x:(p.x+q.x)*0.5+(q.y-p.y)*shift*1.3, y:(p.y+q.y)*0.5+(p.x-q.x)*shift*0.77, amp,r:(p.r+q.r)*0.5*(1.0+jitter(key,2500+m)*0.089) })
+            i+=step
+        }
+        step/=2
+    }
+}
+
+// Sub-cell coverage across a 5 by 7 glyph. Accumulate by maximum so crossing
+// two branches does not create bright beads at the joints.
+priv fn trace_path(dst:std.ffi.MutPtr<u8>,buf:std.ffi.MutPtr<Knot>,n:u64,width:f32) needs { std.Unsafe } {
+    for i in 0..n {
+        let p = buf.read_at(i)
+        let q = buf.read_at(i+1)
+        let vx = q.x-p.x
+        let vy = q.y-p.y
+        let steps = (std.num.max(std.f32.abs(vx),std.f32.abs(vy))*1.45).to_u64()+1
+        for j in 0..steps {
+            let t = j.to_f32()/steps.to_f32()
+            let x = p.x+t*vx
+            let y = p.y+t*vy
+            if x< -5.0 || x>517.0 || y< -5.0 || y>243.0 { continue }
+            let power = p.amp+(q.amp-p.amp)*t
+            let radius = (p.r+(q.r-p.r)*t)*width
+            let inv = 1.0/(radius*radius)
+            let x0 = std.num.max(x-radius*2.1,0.0).to_u64()
+            let x1 = std.num.min(std.num.max(x+radius*2.1+1.0,0.0),512.0).to_u64()
+            let y0 = std.num.max(y-radius*1.6,0.0).to_u64()
+            let y1 = std.num.min(std.num.max(y+radius*1.6+1.0,0.0),238.0).to_u64()
+            if x0>=x1 || y0>=y1 { continue }
+            for v in y0..y1 {
+                let dy = (y-v.to_f32())*1.32
+                for u in x0..x1 {
+                    let dx = x-u.to_f32()
+                    let a = (dy*dy+dx*dx)*inv
+                    let z = 172.0*power/(1.0+a*(0.32+0.58*a))
+                    let at = v*COLS+u
+                    dst.write_at(at,std.num.max(dst.read_at(at),std.num.min(170.0,z).to_u8()))
+                }
+            }
+        }
+    }
+}
+
+// For each ray fit the distribution of energy, including the dim edges
+// of short offshoots. Keep the ordering and the event's natural scale.
+priv fn expose(s:Shape,bolt:std.ffi.MutPtr<u8>) needs { Sys,std.Unsafe } {
+    let hist = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(256*8))
+    defer { Sys.free(hist.raw()) }
+    for i in 0..CELLS {
+        let v = bolt.read_at(i).to_u64()
+        hist.write_at(v,hist.read_at(v)+1)
+    }
+    let count:u64 = 0
+    let target:u64 = 180
+    let factor = 1.0/(s.scale*(1.0+0.02*jitter(s.seed,510)))
+    for j in 0..255u64 {
+        let v = 255-j
+        let bin = hist.read_at(v)
+        let rank = (count.to_f32()+0.5*bin.to_f32())*factor
+        count+=bin
+        while target>0 && word(s.base+580+2*(target-1)).to_f32()<rank { target-=1 }
+        let restored = 0.88*target.to_f32()+0.12*v.to_f32()
+        hist.write_at(v,std.num.clamp(restored+0.5,0.0,179.0).to_u64())
+    }
+    hist.write_at(0,0)
+    for i in 0..CELLS { bolt.write_at(i,hist.read_at(bolt.read_at(i).to_u64()).to_u8()) }
+}
+
+priv fn strike(s:Shape,dst:std.ffi.MutPtr<u8>) needs { Sys, std.Unsafe } {
+    let offset:u64 = 940
+    loop {
+        let count = word(s.base+offset)
+        if count==0 { break }
+        let n = (count-1)*8
+        let path = std.ffi.MutPtr.from_raw<Knot>(Sys.alloc((1+n)*std.mem.size_of<Knot>()))
+        let key = event_seed(s.seed,offset)
+        for i in 0..count {
+            path.write_at(8*i,point(s,offset+2+i*6))
+        }
+        split_line(path,n,0.096+0.022*jitter(key,1187),key)
+        trace_path(dst,path,n,0.835)
+        Sys.free(path.raw())
+        offset+=2+count*6
+    }
+}
+
+// Synthesize smooth scattered light from a truncated cosine series.
+// Project the coordinate back through the same camera as the branches.
+priv fn cosine(x:f32) -> f32 needs { Sys } {
+    Sys.cos(std.num.clamp(x,0.0,1.0)*3.14159265)
+}
+
+priv fn volume(s:Shape,out:std.ffi.MutPtr<f32>) needs { Sys,std.Unsafe } {
+    // Project 24 × 12 cosine modes into the warped view. Separate horizontal
+    // and vertical sums keep the high-resolution falloff affordable.
+    let c = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(288*4))
+    defer { Sys.free(c.raw()) }
+    for i in 0..288u64 {
+        let bits = if i==0 { 0u64 } else { word(s.base+2*i) }
+        let v = bits.to_f32()-(if bits>=32768 { 65536.0 } else { 0.0 })
+        c.write_at(i,v/512.0)
+    }
+    let horizontal = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(12*COLS*4))
+    defer { Sys.free(horizontal.raw()) }
+    for x in 0..COLS {
+        let t = cosine(0.5+s.flip*(x.to_f32()-255.5-s.dx)/(512.0*s.scale))
+        for j in 0..12u64 {
+            let a:f32 = 1.0
+            let b = t
+            let v = c.read_at(24*j)
+            for i in 1..24u64 {
+                v+=c.read_at(24*j+i)*b
+                let h = b
+                b = 2.0*t*b-a
+                a = h
+            }
+            horizontal.write_at(j*COLS+x,v)
+        }
+    }
+    for y in 0..ROWS {
+        let t = cosine(0.5+(y.to_f32()-118.5-s.dy)/(238.0*s.scale))
+        let a:f32 = 1.0
+        let b = t
+        for j in 0..12u64 {
+            for x in 0..COLS {
+                let index = y*COLS+x
+                let v = if j==0 { 0.0 } else { out.read_at(index) }
+                out.write_at(index,v+horizontal.read_at(j*COLS+x)*a)
+            }
+            let h = b
+            b = 2.0*t*b-a
+            a = h
+        }
+    }
+}
+
+// A separable, edge-extended blur removes axial ridges from the distance pass.
+// The sum is updated in constant time regardless of scatter radius.
+priv fn soften(input:std.ffi.MutPtr<f32>,output:std.ffi.MutPtr<f32>,lines:u64,length:u64,step:u64,pitch:u64,radius:u64) needs { std.Unsafe } {
+    let inv = 1.0/(2*radius+1).to_f32()
+    for line in 0..lines {
+        let base = line*pitch
+        let sum = input.read_at(base).to_f64()*radius.to_f64()
+        for k in 0..(radius+1) { sum+=input.read_at(base+k*step).to_f64() }
+        for i in 0..length {
+            output.write_at(base+i*step,sum.to_f32()*inv)
+            let lo = if i<radius { 0u64 } else { i-radius }
+            let hi = std.num.min(i+radius+1,length-1)
+            sum+=input.read_at(base+hi*step).to_f64()-input.read_at(base+lo*step).to_f64()
+        }
+    }
+}
+
+// Spread the local channel light along the eight screen directions.
+// Two different volume scales let the broad sheet and hot spot diverge.
+priv fn spread(dst:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,s:Shape) needs { Sys, std.Unsafe } {
+    let energy = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(4*CELLS))
+    defer { Sys.free(energy.raw()) }
+    for i in 0..CELLS { energy.write_at(i,bolt.read_at(i).to_f32()) }
+    for pass in 0..2u64 {
+        for j in 0..CELLS {
+            let i = if pass==0 { j } else { CELLS-1-j }
+            let power = energy.read_at(i)
+            let x = j%COLS
+            if x!=0 {
+                let a = if pass==0 { i-1 } else { i+1 }
+                power=std.num.max(power,energy.read_at(a)*0.955)
+            }
+            if j>=COLS {
+                let top = if pass==0 { i-COLS } else { i+COLS }
+                power=std.num.max(power,energy.read_at(top)*0.942)
+                if top%COLS!=0 { power=std.num.max(power,energy.read_at(top-1)*0.927) }
+                if top%COLS!=511 { power=std.num.max(power,energy.read_at(top+1)*0.927) }
+            }
+            energy.write_at(i,power)
+        }
+    }
+    let tmp = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(4*CELLS))
+    defer { Sys.free(tmp.raw()) }
+    for r in [1u64,2u64] {
+        soften(energy,tmp,ROWS,COLS,1,COLS,r)
+        soften(tmp,energy,COLS,ROWS,COLS,1,r-1)
+    }
+    volume(s,tmp)
+    let base = param(s,578)/200.0
+    let top = param(s,579)/200.0
+    let normal = param(s,576)*0.5
+    let sum:f64 = 0.0
+    let squares:f64 = 0.0
+    let local:f64 = 0.0
+    let area:u64 = 0
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let i = y*COLS+x
+            let broad = tmp.read_at(i)
+            let strength = energy.read_at(i)
+            let fill = std.num.clamp((broad+normal-43.0+0.22*strength)/112.0,0.0,1.0)
+            // The broad field misses the tight light wrapped around a hot core.
+            let inner = bolt.read_at(i).to_f32()*0.016
+            let v = broad+strength*(base+fill*(top-base))*1.04+inner
+            if bolt.read_at(i)>30 { local+=v.to_f64()
+                area+=1 }
+            sum+=v.to_f64()
+            squares+=(v*v).to_f64()
+            energy.write_at(i,v)
+        }
+    }
+    let mean = (sum/121856.0).to_f32()
+    let dev = Sys.root(std.num.max(1.0,(squares/121856.0).to_f32()-mean*mean))
+    let gain = (param(s,577)/3.0)/dev
+    let offset = 0.5*param(s,576)
+    // Blend the measured deficit into the channel and its soft fringe.
+    // Limit correction when a seed clips much of the channel off screen.
+    let provisional = (local.to_f32()/std.num.max(1.0,area.to_f32())-mean)*gain+offset
+    let delta = std.num.clamp(param(s,0)-provisional,-22.0,22.0)*0.90
+    for i in 0..CELLS {
+        let weight = std.num.min(1.0,bolt.read_at(i).to_f32()/36.0)
+        let v = (energy.read_at(i)-mean)*gain+offset+weight*delta
+        dst.write_at(i,std.num.clamp(v+0.5,32.0,212.0).to_u8())
+    }
+}
+
+pub fn discharge(glow:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,family:u64) needs { Sys, std.Unsafe } {
+    let i = family*4
+    let base = word(i)+65536*word(i+2)
+    let shape = Shape { seed, base, flip:if (seed&1024)==0 { 1.0 } else { -1.0 },
+        scale:1.0+0.045*jitter(seed,444), dx:14.0*jitter(seed,445), dy:8.0*jitter(seed,446) }
+    strike(shape,bolt)
+    expose(shape,bolt)
+    spread(glow,bolt,shape)
+}

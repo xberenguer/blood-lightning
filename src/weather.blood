@@ -1,0 +1,134 @@
+namespace lightning
+
+// Data fitted by tools/fit_weather.py. Each native sample stores sky,
+// bolt, keyboard, common phase window, then three tangent magnitudes.
+
+// Advance this event's private stream only at scheduling time.
+priv fn draw_weather(mut s:u64,n:u64) -> u64 {
+    s=event_seed(s,1)
+    s%n
+}
+
+priv fn odds(i:u64) -> u64 {
+    ODDS[2*i].to_u64()+256*ODDS[2*i+1].to_u64()
+}
+
+// One signed displacement per phase, biased by 256. No per-tick RNG.
+priv fn bend(mut r:u64,low:u64,high:u64) -> u16 {
+    let draw=draw_weather(mut r,2*(high-low+1))
+    let amount=low+draw/2
+    if draw%2==0 { (256-amount).to_u16() } else { (256+amount).to_u16() }
+}
+
+@derive(Copy)
+pub struct Event {
+    start:u64, duration:u64, seed:u64,
+    cloud_run:u64, rhythm:u64, rise:u64,
+    attack:u16, decay:u16, profile:u16, field:u16,
+    visible:bool, shape:u8, glow:u8, ray:u8, led:u16
+}
+
+// A duration bucket indexes the original joint screen and keyboard
+// curve. Keep its associated light field when varying the geometry.
+// For a multi-channel event, field is the first of a contiguous sequence.
+pub fn with_profile(e:Event,index:u64) -> Event {
+    let t=9*index
+    let first=META[t+6].to_u64()+256*META[t+7].to_u64()
+    let field=first
+    Event { start:e.start,duration:META[t].to_u64(),seed:e.seed,visible:index>=486,
+        cloud_run:e.cloud_run,rhythm:e.rhythm,rise:META[t+1].to_u64(),
+        attack:e.attack,decay:e.decay,shape:META[t+5],glow:META[t+2],
+        ray:META[t+3],led:META[t+4].to_u16(),profile:index.to_u16(),field:field.to_u16() }
+}
+
+// The low three bits count consecutive short gaps. Bits 3..28 mark
+// used gaps and 29..32 hold the previous four types, newest first.
+// Each fresh permutation preserves the measured balance of quiet time.
+pub fn next_event(seed:u64,end:u64,first:bool,cloud_run:u64,rhythm:u64) -> Event {
+    let r=seed
+    let clouds=if first { 0u64 } else { std.num.min(cloud_run,4) }
+    let count=rhythm&7
+    let tail=(rhythm>>29)&15
+    let visible=if first { draw_weather(mut r,780)<294 }
+                else { clouds==4 || draw_weather(mut r,10000)<odds(26+tail) }
+    // Retain the existing draw count before sampling the gap, including
+    // the unused bolt slot for clouds. Each original has equal weight by type.
+    let slot=draw_weather(mut r,294)
+    let index=if visible { 486+slot } else { draw_weather(mut r,486) }
+    let gap=0u64
+    let runs=0u64
+    let used=(rhythm>>3)&67108863
+    if first {
+        // Uniformly select a launch position with >=3 quiet seconds left.
+        loop {
+            gap=3*FPS+draw_weather(mut r,1261-3*FPS)
+            if gap<=odds(draw_weather(mut r,26)) { break }
+        }
+    } else {
+        let allowed = if count>=4 { 67108352u64 } else { 67108863u64 }
+        if (used&allowed)==allowed { used=0 }
+        loop {
+            let i = draw_weather(mut r,26)
+            let bit = 1u64<<i
+            if (bit&allowed)!=0 && (bit&used)==0 {
+                used=used|bit
+                gap=odds(i)
+                if i<9 { runs=count+1 }
+                break
+            }
+        }
+    }
+    let recent = if first { if visible { 1u64 } else { 2u64 } }
+                 else { ((tail*2)&15)+(if visible { 1u64 } else { 0u64 }) }
+    let start=end+gap
+    let event=Event { start,duration:0,seed,visible,rise:0,shape:0,
+        cloud_run:if visible { 0u64 } else { clouds+1 },rhythm:runs|(used<<3)|(recent<<29),
+        attack:bend(mut r,18,54),decay:bend(mut r,18,74),
+        glow:0,ray:0,led:0,profile:index.to_u16(),field:0 }
+    with_profile(event,index)
+}
+
+// Monotone cubic Hermite interpolation from i towards j. The harmonic
+// slopes are magnitudes, so the same formula works in either direction.
+// Evaluate the distance from the nearer sample in fixed point (Q8 time).
+priv fn pulse(i:u64,j:u64,f:u64) -> u8 {
+    let a=CUES[i].to_u64()
+    let b=CUES[j].to_u64()
+    if a==b { return CUES[i] }
+    let delta=if a<b { b-a } else { a-b }
+    let g=256-f
+    let p=delta*f*f*(256+2*g)+CUES[i+4].to_u64()*f*g*g
+    let q=CUES[j+4].to_u64()*f*f*g
+    let step=std.num.min(delta,(p-q+8388608)/16777216)
+    if a<b { (a+step).to_u8() } else { (a-step).to_u8() }
+}
+
+pub fn stage_count(e:Event) -> u64 {
+    META[9*e.profile.to_u64()+8].to_u64()
+}
+
+// Zero is a quiet sky. During a pulse the stage is one-based so the
+// first frame has the same meaning for simple and multi-stage flashes.
+priv fn stage_at(e:Event,age:u64) -> u64 {
+    let n=stage_count(e)
+    let s=1u64
+    while s<n && age>=PHASES[s].to_u64() { s+=1 }
+    s
+}
+
+pub fn event_cue(e:Event,tick:u64) -> Cue {
+    if tick<e.start || tick-e.start>=e.duration {
+        return Cue { exposure:0,sky:0,bolt:0,keys:0 }
+    }
+    let age=tick-e.start
+    let bucket=2*(e.duration+(if e.visible { 73u64 } else { 0u64 }))
+    let base=BASE[bucket].to_u64()+256*BASE[bucket+1].to_u64()
+    let i=7*(base+e.duration*e.shape.to_u64()+age)
+    let shift=if age<e.rise { e.attack.to_u64() } else { e.decay.to_u64() }
+    let amount=if shift<256 { 256-shift } else { shift-256 }
+    let f=(amount*CUES[i+3].to_u64()+127)/255
+    if f==0 { return Cue { exposure:stage_at(e,age),sky:CUES[i],bolt:CUES[i+1],keys:CUES[i+2] } }
+    // Both boundaries, native cue, extrema and silence transitions are fixed.
+    let j=if shift<256 { i-7 } else { i+7 }
+    Cue { exposure:stage_at(e,age),sky:pulse(i,j,f),bolt:pulse(i+1,j+1,f),keys:pulse(i+2,j+2,f) }
+}

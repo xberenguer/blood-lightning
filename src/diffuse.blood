@@ -1,0 +1,188 @@
+namespace lightning
+
+// Degree-eight log envelopes, residual statistics, quantiles and neighbour lists.
+@overflow(wrap)
+priv fn glow_rand(mut s:u64) -> f32 {
+    s += 0x9e3779b97f4a7c15u64
+    let x = (s^(s>>30))*0xbf58476d1ce4e5b9u64
+    x = (x^(x>>27))*0x94d049bb133111ebu64
+    ((x^(x>>31))>>40).to_f32()*(1.0/16777216.0)
+}
+
+// Uniform cubic B-spline. Also reconstructs the final field.
+priv fn glow_curve(p:std.ffi.MutPtr<f32>,i:u64,d:u64,t:f32) -> f32 needs { std.Unsafe } {
+    let a = p.read_at(i)
+    let b = p.read_at(i+d)
+    let c = p.read_at(i+2*d)
+    let h = p.read_at(i+3*d)
+    a+4.0*b+c+t*(3.0*(c-a)+t*(3.0*(a-2.0*b+c)+t*(h-a+3.0*(b-c))))
+}
+
+priv fn glow_param(row:u64,i:u64) -> f32 {
+    let k = row*152+2*i
+    (GLOW[k].to_f32()-35.0)*90.0+(GLOW[k+1].to_f32()-35.0)
+}
+
+/// Fill 512 x 238 contiguous bytes, with the same 53..206 range as the atlas.
+pub fn diffuse(dst:std.ffi.MutPtr<u8>,seed:u64,row:u64) needs { Sys, std.Unsafe } {
+    let s = seed
+    let alt = glow_param(row,64+(12.0*glow_rand(mut s)).to_u64()).to_u64()
+    let mix = -0.32+0.90*glow_rand(mut s)
+    let b:[f32;64] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+    for i in 0..64u64 {
+        let a = glow_param(row,i)
+        let z = a+mix*(glow_param(alt,i)-a)
+        if i<44 {
+            b[i]=(z-4050.0)/3000.0
+        } else if i<49 {
+            b[i]=(a+0.02*(z-a))/30000.0
+        } else {
+            b[i]=(a+0.04*(z-a))/32.0
+        }
+    }
+    // Chebyshev recurrence, contracting the y terms once per scanline.
+    let p = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(132*64*4))
+    let n = std.ffi.MutPtr.from_raw<f32>(Sys.alloc(9280*4))
+    defer { Sys.free(p.raw()); Sys.free(n.raw()) }
+    let tilt = (glow_rand(mut s)-0.5)*0.54
+    let rise = (glow_rand(mut s)-0.5)*0.4
+    b[1]+=(glow_rand(mut s)-0.5)*0.22
+    b[9]+=(glow_rand(mut s)-0.5)*0.30
+    b[16]+=(glow_rand(mut s)-0.5)*0.115
+    let v:[f32;9] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+    for j in 0..64u64 {
+        let y = (j.to_f32()-1.0)*(4.0/118.5)-1.0
+        for i in 0..9u64 { v[i]=0.0 }
+        let k = 0u64
+        let prev = y
+        let cur = 1.0
+        for h in 0..9u64 {
+            for i in 0..(9u64-h) {
+                if i+h>0 {
+                    v[i]+=b[k]*cur*(if i+h<4 { 1.0 } else { 1.06 })
+                    k+=1
+                }
+            }
+            let next = 2.0*y*cur-prev
+            prev=cur
+            cur=next
+        }
+        for i in 0..132u64 {
+            let x = (i.to_f32()-1.0)*(4.0/255.5)-1.0
+            let z = v[0]+x*(v[1]+tilt)+rise*y
+            let a = 1.0
+            let c = x
+            for h in 2..9u64 {
+                let t = 2.0*x*c-a
+                z+=t*v[h]
+                a=c
+                c=t
+            }
+            p.write_at(132*j+i,z)
+        }
+    }
+    // Sample anisotropic bands with independent offsets. Minimum horizontal
+    // cell width is 4.75 * 0.8. The 4x4 stencil fits in 160 by 58 taps.
+    let scale = 0.68+0.64*glow_rand(mut s)
+    let ratio = std.num.clamp(0.99*b[45]/b[46],0.8,2.1)
+    let fine = std.num.clamp(0.97*b[47]/b[48],0.8,1.7)
+    let sy = 4.0/38.0
+    let amp = b[44]*1.27*scale
+    for band in 0..4u64 {
+        let rows = if band==0 { 11u64 } else if band==1 { 18u64 } else if band==2 { 31u64 } else { 58u64 }
+        for i in 0..(160*rows) { n.write_at(i,(glow_rand(mut s)-0.5)*amp*0.2) }
+        let sx = sy/(if band<2 { ratio } else { fine })
+        let ox = glow_rand(mut s)
+        let oy = glow_rand(mut s)
+        for j in 0..64u64 {
+            let y = j.to_f32()*sy+oy
+            let h = y.to_u64()
+            let t = y-h.to_f32()
+            for i in 0..132u64 {
+                let x = i.to_f32()*sx+ox
+                let u = x.to_u64()
+                let f = x-u.to_f32()
+                let l = h*160+u
+                let a = glow_curve(n,l,1,f)
+                let b0 = glow_curve(n,l+160,1,f)
+                let c = glow_curve(n,l+320,1,f)
+                let d = glow_curve(n,l+480,1,f)
+                let w = a+4.0*b0+c+t*(3.0*(c-a)+t*(3.0*(a-2.0*b0+c)+t*(d-a+3.0*(b0-c))))
+                let pos = 132*j+i
+                let v = p.read_at(pos)
+                let gain = std.num.clamp(1.0-0.10*v,0.68,1.32)
+                p.write_at(pos,v+w*gain)
+            }
+        }
+        sy *= 2.0
+        amp = scale*(if band==0 { 1.12*b[45] } else if band==1 { 1.00*b[47] } else { 0.27*b[47] })
+    }
+    // Estimate the CDF on the interior, then smooth the transfer curve.
+    for i in 0..512u64 { n.write_at(i,0.0) }
+    let lo:f32 = 512.0
+    let hi:f32 = 0.0
+    for j in 0..64u64 {
+        for i in 0..132u64 {
+            let l = j*132+i
+            let z = std.num.clamp(256.0+72.0*p.read_at(l),8.0,502.0)
+            p.write_at(l,z)
+        }
+    }
+    // Sample extrema on actual spline knots to guarantee both endpoints.
+    for j in 0..60u64 {
+        for i in 0..132u64 {
+            n.write_at(2048+i,glow_curve(p,132*j+i,132,0.0))
+        }
+        for i in 0..128u64 {
+            let z = glow_curve(n,2048+i,1,0.0)/36.0
+            lo = std.num.min(lo,z)
+            hi = std.num.max(hi,z)
+            let u = z.to_u64()
+            n.write_at(u,n.read_at(u)+1.0)
+        }
+    }
+    // Interpolate the fitted tone quantiles, retaining highlight shoulder detail.
+    let q:[f32;17] = [0.001,0.021,0.050,0.1,0.17,0.25,0.37,0.5,0.63,0.75,0.83,0.902,0.942,0.9725,0.9884,0.9972,0.99785]
+    let h:[f32;17] = [53.0,b[49],b[50],b[51],b[52],b[53],b[54],b[55],b[56],b[57],b[58],b[59],b[60],b[61],b[62],b[63],206.0]
+    for i in 1..16u64 { h[i]=std.num.max(53.0,h[i]-0.65) }
+    let sum:f32 = 0.0
+    let m = 0u64
+    for i in 0..512u64 {
+        let mass = n.read_at(i)/7680.0
+        sum += mass*0.5
+        while m<15 && sum>q[m+1] { m+=1 }
+        let t = std.num.clamp((sum-q[m])/(q[m+1]-q[m]),0.0,1.0)
+        sum += mass*0.5
+        n.write_at(i,h[m]+(h[m+1]-h[m])*t)
+    }
+    for k0 in 0..2u64 {
+        let start = k0*512
+        for i in (3+3*k0)..(509-3*k0) {
+            let val:f32 = 0.0
+            for j in 0..7u64 { val+=n.read_at(start+i+j-3) }
+            n.write_at(start+512+i,val/7.0)
+        }
+    }
+    let low = n.read_at(1025+lo.to_u64())
+    let high = n.read_at(1024+hi.to_u64())
+    // Stretch the shoulders after histogram smoothing, leaving midtones alone.
+    let toe = std.num.max(90.0,low+5.0)
+    let shoulder = std.num.min(185.0,high-5.0)
+    for i in 6..506u64 {
+        let y = n.read_at(1024+i)
+        n.write_at(1024+i,y-std.num.max(low-53.0,0.0)*std.num.max(0.0,(toe-y)/(toe-low))
+            +std.num.max(206.0-high,0.0)*std.num.max(0.0,(y-shoulder)/(high-shoulder)))
+    }
+    for j in 0..238u64 {
+        for i in 0..132u64 {
+            n.write_at(2048+i,glow_curve(p,132*(j/4)+i,132,(j%4).to_f32()*0.25))
+        }
+        for i in 0..512u64 {
+            let z = glow_curve(n,2048+i/4,1,(i%4).to_f32()*0.25)/36.0
+            let l = z.to_u64()
+            let a = n.read_at(1024+l)
+            let y = a+(n.read_at(1025+l)-a)*(z-l.to_f32())
+            dst.write_at(512*j+i,std.num.clamp(y+0.5,53.0,206.0).to_u8())
+        }
+    }
+}
