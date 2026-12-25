@@ -39,7 +39,7 @@ The left picture is a frame from the previous photo-based wallpaper. Follow the 
 | [![Original strike](docs/source-2035.webp)](docs/source-2035.webp) | [![First procedural version](docs/sky-340-peak.webp)](docs/sky-340-peak.webp) | [![Second procedural version](docs/sky-9271-peak.webp)](docs/sky-9271-peak.webp) |
 | [Before the flash](docs/source-2018.webp) | [Before the flash](docs/sky-340-quiet.webp) | [Before the flash](docs/sky-9271-quiet.webp) |
 
-**Try it yourself.** Extract the project and open [docs/index.html](docs/index.html) in a browser. Switch all three pictures between dark and lit, compare the outlines, generate clouds and move through a flash one frame at a time.
+**[Open the interactive guide](https://xberenguer.github.io/blood-lightning/#making)** to switch all three pictures between dark and lit, compare the outlines, generate clouds and move through a flash one frame at a time. To use it offline, extract the project and open `docs/index.html` in a browser.
 
 ### What does Blood actually keep?
 
@@ -67,7 +67,9 @@ The old sky started over at 90 minutes. The new one keeps growing beyond the rig
 
 Look at **Generated A** again. The soft glow lights up the clouds. A sharper line traces the branches. Blood combines both at every position on the grid, then paints the entire picture with letters.
 
-![Generated A as a soft glow, a sharp line and a finished ASCII frame](docs/mix.png)
+**[Try the six layers live](https://xberenguer.github.io/blood-lightning/#switches)** · Turn off **Sharp bolt** and press **Play flash** to watch the glow spread through the clouds.
+
+[![Open the interactive layers for Generated A to see the glow, the bolt and the finished ASCII sky](docs/mix.png)](https://xberenguer.github.io/blood-lightning/#switches)
 
 ### Even the bolt is made of letters
 
