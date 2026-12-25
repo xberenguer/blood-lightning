@@ -65,11 +65,48 @@ The old sky started over at 90 minutes. The new one keeps growing beyond the rig
 
 ### How the bolt lights the clouds
 
-Look at **Generated A** again. The soft glow lights up the clouds. A sharper line traces the branches. Blood combines both at every position on the grid, then paints the entire picture with letters.
+Choose a layer to replay **Generated A** in slow motion. The left side shows the flash **without that layer**. The right side shows **all six layers**. Choose the same layer again to close it.
 
-**[Try the six layers live](https://xberenguer.github.io/blood-lightning/#switches)** · Turn off **Sharp bolt** and press **Play flash** to watch the glow spread through the clouds.
+<table>
+<tr><td width="960">
+<details>
+<summary><strong>Broad clouds</strong> · The shape of the storm</summary>
+<p><img src="docs/layer-broad.webp" alt="The large cloud banks change the outline of the lit sky."></p>
+</details>
+</td></tr>
+<tr><td>
+<details>
+<summary><strong>Backlit clouds</strong> · Light behind the clouds</summary>
+<p><img src="docs/layer-backlit.webp" alt="Backlit clouds break the smooth glow into patches of light and shadow."></p>
+</details>
+</td></tr>
+<tr><td>
+<details>
+<summary><strong>Near clouds</strong> · Wisps in front of the bolt</summary>
+<p><img src="docs/layer-near.webp" alt="Dark wisps cross the bright patch just left of the bolt."></p>
+</details>
+</td></tr>
+<tr><td>
+<details>
+<summary><strong>Cloud glow</strong> · How far the light spreads</summary>
+<p><img src="docs/layer-glow.webp" alt="Without the glow only the narrow bolt lights up. With it, light fills the clouds."></p>
+</details>
+</td></tr>
+<tr><td>
+<details>
+<summary><strong>Sharp bolt</strong> · The bright line inside the glow</summary>
+<p><img src="docs/layer-bolt.webp" alt="A close-up of the glow alone beside the same glow with the sharp, hooked bolt."></p>
+</details>
+</td></tr>
+<tr><td>
+<details>
+<summary><strong>Paint all cells as ASCII</strong> · From blocks of color to letters</summary>
+<p><img src="docs/layer-ascii.webp" alt="A magnified section of the bolt changes from solid cells to individual characters."></p>
+</details>
+</td></tr>
+</table>
 
-[![Open the interactive layers for Generated A to see the glow, the bolt and the finished ASCII sky](docs/mix.png)](https://xberenguer.github.io/blood-lightning/#switches)
+[Mix several layers and step through the flash frame by frame](https://xberenguer.github.io/blood-lightning/#switches)
 
 ### Even the bolt is made of letters
 
