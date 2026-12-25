@@ -2,7 +2,7 @@
 
 **Flashing light** · [Preview](#preview) · [Visual guide](#how-the-storm-was-made) · [Gallery](#the-storm-gallery) · [Blood code](#read-one-flash-in-blood) · [Size](#what-fits-in-407-kb) · [Build](#build-and-run) · [Tests](#what-the-tests-cover)
 
-![Blood Lightning. A 12-second loop of three generated strikes and a synchronized keyboard on a MacBook Air.](docs/hero.webp)
+![Blood Lightning. A 12-second loop of three consecutive strikes and a synchronized keyboard on a MacBook Air.](docs/hero.webp)
 
 A living ASCII wallpaper written in **Blood**. Clouds drift left across 121,856 fixed characters. Every flash lights the sky and the keyboard from the same clock.
 
@@ -20,13 +20,13 @@ Both PNGs are 2560 × 1664. Open either image to zoom in on individual character
 
 ![The first flash of seed 340 at its native pace](docs/flash.webp)
 
-The light rises and fades in 50 ticks at 60 Hz, about 833 ms. This four-second preview holds the quiet frame between repeats.
+The first flash of seed 340 lasts 50 ticks at 60 Hz, about 833 ms. The four-second preview eases back to its opening frame after the light fades.
 
 ### The keyboard follows the sky
 
 ![Illustration of the single keyboard backlight following three flashes](docs/keys.webp)
 
-One brightness value controls the whole keyboard. This 12-second illustration cuts between three different storms. That’s why the sky changes between flashes. During normal playback the clouds drift continuously. The wallpaper picks a new starting seed each time it runs.
+One brightness value controls the whole keyboard. The banner and close-up follow the same 12 seconds of one storm (seed 8780). Flashes 54–56 peak at 1.15, 4.65 and 9.58 seconds. Both previews keep Blood’s timing and brightness. The sky blends back to the start during the quiet final second. The wallpaper picks a new starting seed each time it runs.
 
 ## How the storm was made
 
@@ -91,7 +91,7 @@ Most flashes hold one shape until they fade. The six pictures below show an unus
 
 ## The storm gallery
 
-[Open the gallery](docs/Gallery.html) in the extracted project to inspect **24 consecutive flashes** from one generated storm. Flash 01 is the same strike as the opening preview. The time on each picture is the time since launch. Here are the first twelve.
+[Open the gallery](docs/Gallery.html) in the extracted project to inspect **24 consecutive flashes** from one generated storm. Flash 01 is the strike in **One flash in motion** above. The time on each picture is the time since launch. Here are the first twelve.
 
 ![First twelve flashes in chronological order](docs/gallery.png)
 
