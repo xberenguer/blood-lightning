@@ -49,8 +49,12 @@ input[type=number]{flex:auto;width:100%;cursor:text;background:#0b1016;font-fami
 .control label{font-size:14px}
 #clouds canvas,#maps canvas{aspect-ratio:512/238}
 #clouds canvas{object-fit:cover;aspect-ratio:2.95}
-.stack{grid-template-columns:28% 1fr;align-items:start;margin-top:22px}
-#switches{display:grid;gap:7px}
+.layer-controls{margin:22px 0 14px}
+#playFlash{width:108px}
+#flashAge{flex:1;margin:0;accent-color:var(--accent);cursor:pointer}
+#flashTime{width:6ch;text-align:right;font:13px var(--mono);color:var(--accent)}
+.stack{grid-template-columns:28% 1fr;align-items:start}
+#switches{display:grid;gap:7px;scroll-margin-top:70px}
 .switch{width:100%;text-align:left;justify-content:space-between;gap:8px;padding:8px;background:#0c1119;color:#b3c0cf}
 .switch canvas{width:26%;border-radius:3px;aspect-ratio:1.65;object-fit:cover}
 .switch span{flex:1;font-size:13px}
@@ -126,6 +130,9 @@ body{font-size:15px}.nav{gap:10px}.repo{font-size:15px}nav{gap:10px 17px}#top>.b
 .split,.focus,.inspect{grid-template-columns:1fr}
 #preview .two,#clouds,#maps{grid-template-columns:1fr;gap:17px}
 #six,.four,#switches{grid-template-columns:1fr 1fr}
+#flashAge{order:1;flex-basis:100%}
+#switches{scroll-margin-top:96px}
+.layer-controls button{font-size:13px;padding:8px}
 #alphabet{grid-template-columns:repeat(12,1fr);gap:4px}#alphabet button{padding:2px}
 .switch canvas{display:none}.switch span{font-size:12px}.switch input{margin:0}.switch{padding:9px}
 .chart{padding:12px}#levels{font-size:12px;gap:9px}
