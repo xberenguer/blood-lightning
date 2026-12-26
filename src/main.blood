@@ -51,12 +51,11 @@ priv fn mode() -> u8 needs { Sys } {
 }
 
 pub fn main() -> u8 {
-    provide { Storage, Sys, Gtk, Bus, std.Unsafe } {
+    provide { Sys, Gtk, Bus, std.Unsafe } {
         let set:[u64;16] = [STOP,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
         if Sys.block(0,set,0)!=0 { return 1 }
         let request = mode()
         if request>1 { warn(b"Usage: blood-lightning [preview|wallpaper]\n"); return 2 }
-        if !load_tables() { warn(b"Could not restore storm data.\n"); return 1 }
         let data = open_sky(launch_seed())
         defer { close_sky(data) }
         let c = canvas()

@@ -60,50 +60,13 @@ pub fn prepare(a:ArtData,e:Event) needs { Sys, std.Unsafe } {
     if e.visible {
         for i in 0..n {
             let view=light_at(a,i+1)
-            discharge(view.glow,view.bolt,e.seed,e.field.to_u64()+i)
+            discharge(view.glow,view.bolt,e.seed,i,e.led)
         }
-    } else { diffuse(a.glow,e.seed,e.field.to_u64()) }
+    } else { diffuse(a.glow,e.seed,e.led) }
 }
 
 pub fn close_sky(a:ArtData) needs { Sys, std.Unsafe } {
     Sys.free(a.plane.raw())
     Sys.free(a.glow.raw())
     Sys.free(a.bolt.raw())
-}
-
-// Use separate clocks so a run of cloud flashes never shortens the
-// interval between two similar forks. Profiles 0..485 are diffuse.
-@derive(Copy)
-pub struct History {
-    until:std.ffi.MutPtr<u64>, visible:u64, clouds:u64
-}
-
-pub fn open_history() -> History needs { Sys,std.Unsafe } {
-    History { until:std.ffi.MutPtr.from_raw<u64>(Sys.alloc(780*8)),visible:0,clouds:0 }
-}
-
-pub fn close_history(h:History) needs { Sys,std.Unsafe } {
-    Sys.free(h.until.raw())
-}
-
-// The two cooldowns cover approximately the same amount of storm time.
-// Reselect the whole profile (including its timing) when the proposed
-// family is too recent. The type, gap and fresh seed never change.
-pub fn schedule(e:Event,mut h:History) -> Event needs { std.Unsafe } {
-    let first=if e.visible { 486u64 } else { 0u64 }
-    let size=if e.visible { 294u64 } else { 486u64 }
-    let cooldown=if e.visible { 270u64 } else { 446u64 }
-    let count=if e.visible { h.visible } else { h.clouds }
-    let slot=e.profile.to_u64()
-    if h.until.read_at(slot)>count {
-        let rank=event_seed(e.seed,601)%(size-std.num.min(cooldown,count))
-        for index in first..(first+size) {
-            if h.until.read_at(index)>count { continue }
-            if rank==0 { slot=index; break }
-            rank-=1
-        }
-    }
-    h.until.write_at(slot,count+cooldown+1)
-    if e.visible { h.visible+=1 } else { h.clouds+=1 }
-    if slot==e.profile.to_u64() { e } else { with_profile(e,slot) }
 }

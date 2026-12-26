@@ -1,19 +1,9 @@
-"""Fit channel topology, width and scattered light to the 299 visible maps.
-
-Usage: python tools/fit_bolts.py sky.gray track.bin data/bolts.bin
-Requires ffmpeg and NumPy. No image is included in the executable.
-"""
-import sys,subprocess,math,heapq
-from pathlib import Path
+"""Recover channel centerlines offline, one map at a time."""
+import heapq
+import math
 import numpy as np
-W=512
-H=238
-def atlas(p):
- if p.suffix=='.gray': raw=np.memmap(p,dtype='u1',mode='r')
- else:
-  raw=subprocess.check_output(['ffmpeg','-v','error','-nostdin','-threads','1','-i',p,'-filter_threads','1','-pix_fmt','gray','-threads','1','-f','rawvideo','-'])
- assert len(raw)==8192*16184
- return np.frombuffer(raw,dtype=np.uint8).reshape(68,H,16,W).transpose(0,2,1,3).reshape(-1,H,W)
+
+W, H = 512, 238
 
 def trace(b):
  # A weighted path through the luminous center bridges tiny breaks in a channel.
@@ -122,87 +112,8 @@ def trace(b):
   skew=np.clip((cross*weights).sum((1,2))/np.maximum(1,weights.sum((1,2))),-.6,.6)
   skew[joint]=0
   center=coords[j]+skew[:,None]*np.c_[-dy.ravel(),dx.ravel()/1.3]
-  unit=np.zeros((len(j),6),dtype='u1')
-  unit[:,:4]=np.rint(32*np.clip(center,0,[511,237])).astype('<u2').view('u1').reshape(-1,4)
-  unit[:,4]=np.clip(np.rint(power),1,179)
-  unit[:,5]=np.clip(np.rint(width*48),1,255)
-  verts.extend([len(j)%256,len(j)//256])
-  verts.extend(unit.tobytes())
- return verts+[0,0]
+  verts.append(np.column_stack((np.rint(32*np.clip(center,0,[511,237]))/32,
+                  np.clip(np.rint(power),1,179),np.clip(np.rint(width*48),1,255)/48)))
+ return verts
+
 along,cross=np.mgrid[-2:3,-6:6.1:.5]
-
-def basis(n,m):
- z=np.cos(np.pi*(np.arange(n)[:,None]+.5)*np.arange(m)[None,:]/n)
- z[:,1:]*=2
- return z/n
-
-a=basis(238,12);b=basis(512,24)
-c=a*np.array([238]+[119]*11)
-d=b*np.array([512]+[256]*23)
-def spread(b):
- t=b[::2,::2].astype('f4')
- t=np.maximum(t,b[1::2,1::2]).copy()
- for p in range(2):
-  for j in range(1,len(t)):
-   t[j]=np.maximum(t[j],t[j-1]*.887)
-   t[j,1:]=np.maximum(t[j,1:],t[j-1,:-1]*.865)
-   t[j,:-1]=np.maximum(t[j,:-1],t[j-1,1:]*.865)
-  for j in range(1,t.shape[1]):
-   t[:,j]=np.maximum(t[:,j],t[:,j-1]*.915)
-  t=t[::-1,::-1]
- for r in [1,1]:
-  for ax in [0,1]:
-   y=np.pad(t,[(r+1,r),(0,0)],mode='edge').cumsum(0)
-   t=((y[2*r+1:]-y[:-2*r-1])/(2*r+1)).T
- return t
-def low(g):return (c[::2]@(a[::2].T@g@b[::2]*4)@d[::2].T)
-
-def illumination(glow,channel):
- # Fit the soft halo and how strongly it is influenced by a nearby ray.
- # Work on a half-sized field for the distance transform. Only the
- # coefficients and two local scattering gains go into the runtime.
- y=glow[::2,::2].astype(float); z=spread(channel)
- broad=low(y)
- v=np.clip((broad-45)/120,0.,1.)*z
- f=z-low(z)
- h=v-low(v)
- x=np.stack([f-h,h],axis=2).reshape(-1,2)
- # Regularize towards the population estimate when the flash is small.
- lam=0.014*np.sum(f*f)
- co=np.linalg.solve(x.T@x+lam*np.eye(2),x.T@(y-broad).ravel()+lam*np.array([.10,.72]))
- base,top=np.clip(co,[0.,.1],[.93,1.13])
- residual=base*z+(top-base)*v
- coef=a.T@glow@b - 4*a[::2].T@residual@b[::2]
- # Store the cosine coefficients as signed fixed point with 1/512 precision.
- encoded=np.clip(np.rint(coef*512),-32768,32767).astype('<i2')
- # DC is supplied separately. Store one reference level under the
- # bright channel to calibrate its immediate halo after warping.
- encoded[0,0]=round(glow[channel>30].mean())
- return list(encoded.tobytes())+[glow.mean()*2,glow.std()*3,base*200,top*200]
-def fit():
- sky=atlas(Path(sys.argv[1]))
- score=Path(sys.argv[2])
- if score.suffix=='.xz':
-  import lzma
-  score=lzma.decompress(score.read_bytes())
- else:score=score.read_bytes()
- assert len(score)==1622494
- lookup=np.frombuffer(score,dtype='<u2',offset=1620924)
- result=[]
- for n in range(299):
-  slot=int(np.nonzero(lookup==n+1)[0][0]);glow=sky[4+slot];channel=sky[789+n]
-
-  # Retain the original channel survival function. A single global width
-  # cannot represent a forked crawler and a bright vertical strike equally.
-  tail=np.cumsum(np.bincount(channel.ravel(),minlength=256)[::-1])[::-1]
-  counts=tail[1:181].astype('<u2')
-  assert counts.max()==tail[1]
-  result.append(list(np.clip(np.rint(illumination(glow,channel)),0,255).astype('u1'))+
-                list(counts.tobytes())+trace(channel))
- sizes=np.array(list(map(len,result)))
- print('profiles',len(result),'total',sizes.sum()+1196,'sizes',np.percentile(sizes,[0,25,50,75,90,100]))
- offsets=np.cumsum(np.r_[1196,sizes[:-1]])
- assert sizes.sum()+1196<2**32
- Path(sys.argv[3]).write_bytes(offsets.astype('<u4').tobytes()+b''.join(bytes(row) for row in result))
-
-if __name__=='__main__':fit()

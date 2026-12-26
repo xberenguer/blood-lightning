@@ -39,7 +39,7 @@ test "four page cache keeps three visible windows fresh" {
     }
 }
 
-test "every fork family renders safely and has a lit core" {
+test "fresh leaders stay in bounds and have a lit core" {
     provide { Sys,std.Unsafe } {
         let g = std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS+8))
         let b = std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS+8))
@@ -49,7 +49,7 @@ test "every fork family renders safely and has a lit core" {
             let _ = Sys.clear(b.raw(),0,CELLS)
             g.write_at(CELLS,17)
             b.write_at(CELLS,27)
-            discharge(g,b,299*123789129113u64+n,n)
+            discharge(g,b,299*123789129113u64+n,0,223)
             let peak:u8 = 0
             let scatter:u8 = 0
             for j in 0..CELLS {
@@ -110,40 +110,25 @@ test "keyboard scaling and a disabled preview" {
     }
 }
 
-test "joint profiles exclude recent visible and cloud-only families" {
+test "the same seed repeats the same core while independent seeds change it" {
     provide { Sys,std.Unsafe } {
-        let history = open_history()
-        defer { close_history(history) }
-        let check = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(780*8))
-        defer { Sys.free(check.raw()) }
-        let channels = std.ffi.MutPtr.from_raw<u64>(Sys.alloc(785*8))
-        defer { Sys.free(channels.raw()) }
-        for i in 0..60000u64 {
-            let seed = if i==0 { 18446744073709551615u64 } else { event_seed(61597,i) }
-            let candidate=next_event(seed,0,true,0,0)
-            let e=schedule(candidate,mut history)
-            assert e.start==candidate.start && e.seed==seed && e.visible==candidate.visible
-            assert e.rise<e.duration
-            let peak=event_cue(e,e.start+e.rise)
-            assert peak.sky>60 && peak.keys>90 && peak.keys.to_u16()<=e.led
-            if e.visible {
-                assert e.field<299 && e.profile>=486 && e.profile<780
-                let family=e.profile.to_u64()-486
-                assert check.read_at(family)<history.visible
-                check.write_at(family,history.visible+270)
-                for j in 0..stage_count(e) {
-                    assert e.field.to_u64()+j<299
-                    channels.write_at(e.field.to_u64()+j,1)
+        let g=std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS))
+        let p=std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS))
+        let q=std.ffi.MutPtr.from_raw<u8>(Sys.alloc(CELLS))
+        defer { Sys.free(p.raw()); Sys.free(q.raw()); Sys.free(g.raw()) }
+        for i in 0..32u64 {
+            let seed=event_seed(45690,i)
+            let _=Sys.clear(p.raw(),0,CELLS)
+            discharge(g,p,seed,0,213)
+            for j in 0..2u64 {
+                let _=Sys.clear(q.raw(),0,CELLS)
+                discharge(g,q,if j==0 { seed } else { event_seed(seed,5) },0,213)
+                let different=0u64
+                for k in 0..CELLS {
+                    if (p.read_at(k)>90)!=(q.read_at(k)>90) { different+=1 }
                 }
-                assert peak.bolt>=200
-            } else {
-                assert e.field<486 && e.profile<486 && peak.bolt==0
-                let family=e.profile.to_u64()+294
-                assert check.read_at(family)<history.clouds
-                check.write_at(family,history.clouds+446)
-                channels.write_at(e.field.to_u64()+299,1)
+                if j==0 { assert different==0 } else { assert different>0 }
             }
         }
-        for i in 0..785u64 { assert channels.read_at(i)==1 }
     }
 }

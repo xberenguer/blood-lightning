@@ -39,8 +39,10 @@ def integration(d):
     win.write_text(win.read_text().replace(
         '    prepare(a,storm)\n    present_frame', '    storm.start = 15\n    prepare(a,storm)\n    present_frame').replace(
         'if !sync(mut k,flash.keys)', 'let observed:[u8;8] = [(tick>>16).to_u8(),((tick>>8)&255).to_u8(),(tick&255).to_u8(),(flash.exposure&255).to_u8(),(flash.exposure>>8).to_u8(),flash.sky,flash.bolt,flash.keys]\n        let _ = Sys.out(1,observed)\n        if !sync(mut k,flash.keys)'))
+    repeated = '--repeat' in sys.argv
+    seed = 23 if repeated else 6603
     main=d/'src/main.blood'
-    main.write_text(main.read_text().replace('open_sky(launch_seed())','open_sky(6603u64)'))
+    main.write_text(main.read_text().replace('open_sky(launch_seed())',f'open_sky({seed}u64)'))
     assert 'storm.start = 15' in win.read_text()
     exe=build.compile_in(d)
     assert b'/sys/' not in exe.read_bytes()
@@ -134,7 +136,7 @@ def integration(d):
                 tick=int.from_bytes(frames[i:i+3],'big')
                 key=frames[i+7]
                 assert frames[i+3]<=6 and frames[i+4]==0
-                if tick < 15+72:
+                if not repeated and tick < 15+72:
                     age=tick-15
                     assert frames[i+3]==sum(age>=n for n in (0,20,23,25,28,34)),(tick,frames[i+3])
                 if frames[i+3]==0: assert frames[i+5:i+8]==bytes(3)
@@ -151,7 +153,22 @@ def integration(d):
                 else:
                     assert values==measured+[73], (case,values,measured)
                     if case=='wallpaper':
-                        assert 70<=max(values)<=255 and len(values)>12 and set(range(7))<=observed
+                        assert 70<=max(values)<=255 and len(values)>12
+                        if repeated:
+                            # Seed 23 has a second discharge five ticks after
+                            # the first. Require a dip in all three signals.
+                            import itertools
+                            near=[frames[j:j+8] for j in range(0,len(frames),8)
+                                  if int.from_bytes(frames[j:j+3],"big")<15+45]
+                            assert {f[3] for f in near}=={0,1}
+                            for k in (5,6,7):
+                                signal_levels=[f[k] for f in near]
+                                peak=max(signal_levels)
+                                rises=[high for high,_ in itertools.groupby(
+                                    level*2>=peak for level in signal_levels) if high]
+                                assert len(rises)==2, (k,signal_levels)
+                        else:
+                            assert set(range(7))<=observed
             print(case,'exposures',sorted(observed),'frames',len(frames)//8,'LED writes',len(values),'peak',max(values,default=0),'final',values[-1:] or 'untouched',flush=True)
         conn.close_sync(None)
 

@@ -64,11 +64,8 @@ pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std
     let pic = Gtk.picture()
     Gtk.fit(pic,2)
     Gtk.child(win,pic)
-    let history = open_history()
-    defer { close_history(history) }
     let ordinal:u64 = 0
     let storm = next_event(event_seed(a.seed,ordinal),0,true,0,0)
-    storm = schedule(storm,mut history)
     prepare(a,storm)
     present_frame(pic,c,a,0,event_cue(storm,0))
     if background {
@@ -99,7 +96,6 @@ pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std
             while tick>=storm.start+storm.duration {
                 ordinal+=1
                 storm = next_event(event_seed(a.seed,ordinal),storm.start+storm.duration,false,storm.cloud_run,storm.rhythm)
-                storm = schedule(storm,mut history)
             }
             prepare(a,storm)
         }

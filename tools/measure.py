@@ -1,108 +1,103 @@
-"""Run the Blood generator against the original 299 visible channels.
-
-The temporary program streams one field at a time. The full 12,000-event
-trace never has to sit on disk or in RAM. No display or LED is opened.
-"""
+"""Compare distributions of generated flashes to the reference. No window or LED."""
+import argparse
 import hashlib
-import os
+import json
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
-from collections import deque
-import numpy as np
-import reference
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(reference.ROOT))
+import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import build
 
-if len(sys.argv) != 2:
-    raise SystemExit("Usage: python tools/measure.py path/to/full-detail-source")
-original = Path(sys.argv[1]).resolve()
-scratch = tempfile.TemporaryDirectory(prefix='blood-measure-')
-root = Path(scratch.name)
-reference.decode(original, root)
-build.stage(root)
-for module in ('window', 'keyboard', 'renderer_tests', 'weather_tests'):
-    (root/'src'/f'{module}.blood').unlink()
-entry = root/'src/main.blood'
-prefix = entry.read_text().split('pub fn warn')[0]
-entry.write_text(prefix.replace('data:[u8]', 'data:u64,length:u64') +
-                 Path(__file__).with_suffix('.blood').read_text())
-binary = build.compile_in(root)
-os.chdir(root)
-sky=np.memmap('sky.gray',mode='r',dtype='u1',shape=(68,238,16,512))
-ch=np.fromfile('track.bin','<u2',offset=1620924)
-assert sorted(ch[ch>0])==list(range(1,300))
-glows=np.nonzero(ch)[0][np.argsort(ch[ch>0])]+4
-assert list(glows)==sorted(glows)
-def ref(i):
- n=glows[i];q=789+i
- return (sky[n//16,:,n%16],sky[q//16,:,q%16])
-def props(g,b):
- mask=b>30
- c=(mask[:,1:]!=mask[:,:-1]).sum()+(mask[1:]!=mask[:-1]).sum()
- # Count the number of separated runs cut by each horizontal/vertical line
- # and approximate perimeter. Use a radius of 1 cell to close small gaps.
- u=np.logical_or(mask,np.roll(mask,1,axis=0))
- a=np.logical_or(u,np.roll(u,1,axis=1))
- x=(a[:,1:]&~a[:,:-1]).sum(1)
- y=(a[1:]&~a[:-1]).sum(0)
- def detail(r):return np.abs(g[:,r:].astype('i2')-g[:,:-r]).mean()
- return [mask.sum(),(b>90).sum(),(b>150).sum(),b.mean(),c,mask.sum()*2/max(1,c),np.maximum(0,x-1).sum()+np.maximum(0,y-1).sum(),g.mean(),g.std(),(g>150).sum(),(g>90).sum(),g[mask].mean() if np.any(mask) else 0,detail(1),detail(8),detail(32)]
-# Compare the level sent to the keyboard at each event peak with the
-# footprint of that flash. Measure the actual maps, before the palette.
-import json
-track = np.fromfile('track.bin','u1',count=1620000).reshape(5,-1)
-events = json.loads(Path('live.json').read_text())['events']
-reference_pairs = [[], []]
-generated_pairs = [[], []]
-for event in events:
- t = event['peak']
- k = int(track[0,t])+256*int(track[1,t])+3
- reference_pairs[int(event['kind']=='bolt')].append((sky[k//16,:,k%16].mean(),track[4,t]))
-tab=[];seen=set();r=deque(maxlen=270);clouds=deque(maxlen=446);bad=[];samples=[];unique=set();glow=set();aps=[]
-with subprocess.Popen([binary],stdout=subprocess.PIPE) as p:
- for i in range(12000):
-  row=struct.unpack('<8Q',p.stdout.read(64))
-  key,start,duration,rise,b,us,k,shape=row
-  g=p.stdout.read(238*512)
-  assert len(g)==238*512 and key not in seen
-  seen.add(key);tab.append(row)
-  assert hashlib.blake2b(g,digest_size=16).digest() not in glow
-  glow.add(hashlib.blake2b(g,digest_size=16).digest())
-  generated_pairs[b].append((np.frombuffer(g,"u1").mean(),k))
-  if b:
-   n=shape
-   assert n not in r
-   r.append(n)
-   data=p.stdout.read(238*512)
-   sig=hashlib.blake2b(data,digest_size=16).digest()
-   assert sig not in unique
-   unique.add(sig)
-   c=np.frombuffer(data,'u1').reshape(238,512)
-   a=np.frombuffer(g,'u1').reshape(238,512)
-   if c.max()<60 or (c>30).sum()<24:bad.append((i,n,int(c.max()),(c>30).sum(),key))
-   if len(samples)<1495:samples.append(props(a,c))
-  else:
-   assert shape not in clouds
-   clouds.append(shape)
-   if len(aps)<1458:aps.append(np.frombuffer(g,'u1').mean())
- assert p.wait()==0
-v=np.array(tab,dtype='u8')
-print('events, bolts, hours, events/min, peak LED',len(glow),len(unique),v[-1,1]/216000,len(v)*3600/v[-1,1],v[:,6].max())
-print('microseconds median/p95/p99/max per event',np.percentile(v[:,5],[50,95,99,100]),'bad',len(bad),bad[:6])
-a=np.array([props(*ref(i)) for i in range(299)])
-print('Diffuse mean',np.mean(aps))
-for name,u,w in zip('area30 core90 hot150 meanPower perimeter width sideRuns glowMean glowStd area150 area90 haloUnderRay delta1 delta8 delta32'.split(),a.T,np.array(samples).T):
- print(name,'means',round(u.mean(),3),round(w.mean(),3),'medians',round(np.median(u),3),round(np.median(w),3))
-assert not bad
-for i,label in enumerate(('cloud-only','bolt')):
- ref_corr,gen_corr = [np.corrcoef(np.array(pairs[i]).T)[0,1] for pairs in (reference_pairs,generated_pairs)]
- print(label,'map mean vs peak-tick keyboard level, Pearson r',round(ref_corr,4),round(gen_corr,4))
- assert abs(ref_corr-gen_corr)<0.08
+def source(folder):
+    atlas=np.memmap(folder/'sky.gray',mode='r',dtype='u1',shape=(68,238,16,512))
+    times=np.fromfile(folder/'track.bin','u1',count=1620000).reshape(5,-1)
+    keys=np.fromfile(folder/'track.bin','<u2',offset=1620924)
+    def tile(i):return atlas[i//16,:,i%16]
+    for item in json.loads((folder/'live.json').read_text())['events']:
+        t=item['peak']
+        n=int(times[0,t])+256*int(times[1,t])-1
+        yield tile(4+n),tile(788+int(keys[n])) if keys[n] else None, times[4,t]
 
-os.chdir(reference.ROOT)
-scratch.cleanup()
+def sample(root,n,save,seed):
+    build.stage(root)
+    for mod in ['window','keyboard','renderer_tests','weather_tests','phase_tests']:
+        (root/'src'/f'{mod}.blood').unlink(missing_ok=True)
+    entry=root/'src/main.blood'
+    prefix=entry.read_text().split('pub fn warn')[0]
+    main=Path(__file__).with_suffix('.blood').read_text()
+    entry.write_text(prefix.replace('data:[u8]', 'data:u64,length:u64') + main.replace("STORM_SEED",str(seed)+"u64").replace("SAMPLES",f"{n}u64"))
+    executable=build.compile_in(root)
+    stats=[]
+    hashes=[set(),set()]
+    def read(stream,kind):
+        raw=stream.read(512*238)
+        assert len(raw)==512*238
+        digest=hashlib.blake2b(raw,digest_size=16).digest()
+        assert digest not in hashes[kind]
+        hashes[kind].add(digest)
+        return np.frombuffer(raw,'u1').reshape(238,512)
+    with subprocess.Popen([executable],stdout=subprocess.PIPE) as p:
+        for i in range(n):
+            row=struct.unpack('<10Q',p.stdout.read(80))
+            stats.append(row)
+            g,b=read(p.stdout,0), None
+            if row[4]:
+                b=read(p.stdout,1)
+                if save and len(hashes[1])<=40:
+                    with (save/f"bolt-{len(hashes[1]):02d}.pgm").open('wb') as f:
+                        f.write(b'P5\n512 238\n255\n'+b.tobytes())
+            yield g,b,row[6]
+        assert p.wait()==0
+    d=np.array(stats,'u8')
+    print('events, visible, multi, simulated hours',len(hashes[0]),len(hashes[1]),(d[:,9]>1).sum(),round(d[-1,1]/216000,2))
+    for name,t in [('prepare',d[:,7]),('draw',d[:300,8])]:
+        print(name,'microseconds 50/95/99/max',np.percentile(t,[50,95,99,100]).round(1))
+
+def summarize(stream):
+    maps,glows=[],[[],[]]
+    for g,b,k in stream:
+        glows[int(b is not None)].append((g.mean(),g.std(),k))
+        if b is None: continue
+        mask=b>30
+        area=mask.sum()
+        edges=(mask[:,1:]!=mask[:,:-1]).sum()+(mask[1:]!=mask[:-1]).sum()
+        y,x=np.nonzero(mask)
+        maps.append([area,(b>90).sum(),(b>150).sum(),b.mean(),edges,2*area/max(edges,1),
+                     np.ptp(x),np.ptp(y),g[mask].mean(),b.max()])
+    a=np.array(maps)
+    for key,k in zip('area30 core90 hot150 power perimeter width dx dy nearGlow maximum'.split(),a.T):
+        print(f'{key:<10}',np.round(np.r_[k.mean(),np.percentile(k,[10,50,90])],3))
+    for name,group in zip(('cloud','bolt'),glows):
+        v=np.array(group)
+        print(name,'light, deviation, keyboard',v.mean(0).round(3),'r',np.corrcoef(v[:,0],v[:,2])[0,1].round(3))
+    print('weak channels',np.count_nonzero((a[:,0]<24)|(a[:,-1]<60)))
+    return a
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('reference', type=Path, help='Full-detail source folder or its decoded maps')
+    ap.add_argument('--count',type=int,default=12000)
+    ap.add_argument("--seed",type=int,default=17318341)
+    ap.add_argument('--examples',type=Path)
+    args=ap.parse_args()
+    if args.count < 300 or not 0 <= args.seed < 2**64:
+        ap.error('Use at least 300 events and an unsigned 64-bit seed.')
+    if args.examples:
+        args.examples.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='generated-storm-') as tmp:
+        root=Path(tmp)
+        folder=args.reference
+        if not (folder/'sky.gray').is_file():
+            import reference
+            folder=root/'decoded'
+            folder.mkdir()
+            reference.decode(args.reference,folder)
+        print('Original peaks. Mean, 10th, 50th and 90th percentile')
+        ref=summarize(source(folder))
+        print('Generated peaks for seed',args.seed)
+        measured=summarize(sample(root,args.count,args.examples,args.seed))
+        assert measured[:,0].min() >= 24 and measured[:,-1].min() >= 60

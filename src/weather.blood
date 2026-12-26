@@ -1,8 +1,5 @@
 namespace lightning
 
-// Data fitted by tools/fit_weather.py. Each native sample stores sky,
-// bolt, keyboard, common phase window, then three tangent magnitudes.
-
 // Advance this event's private stream only at scheduling time.
 priv fn draw_weather(mut s:u64,n:u64) -> u64 {
     s=event_seed(s,1)
@@ -13,32 +10,82 @@ priv fn odds(i:u64) -> u64 {
     ODDS[2*i].to_u64()+256*ODDS[2*i+1].to_u64()
 }
 
-// One signed displacement per phase, biased by 256. No per-tick RNG.
-priv fn bend(mut r:u64,low:u64,high:u64) -> u16 {
-    let draw=draw_weather(mut r,2*(high-low+1))
-    let amount=low+draw/2
-    if draw%2==0 { (256-amount).to_u16() } else { (256+amount).to_u16() }
-}
-
 @derive(Copy)
 pub struct Event {
     start:u64, duration:u64, seed:u64,
     cloud_run:u64, rhythm:u64, rise:u64,
-    attack:u16, decay:u16, profile:u16, field:u16,
+    attack:u16, decay:u16, multiple:bool, repeat:u8,
     visible:bool, shape:u8, glow:u8, ray:u8, led:u16
 }
 
-// A duration bucket indexes the original joint screen and keyboard
-// curve. Keep its associated light field when varying the geometry.
-// For a multi-channel event, field is the first of a contiguous sequence.
-pub fn with_profile(e:Event,index:u64) -> Event {
-    let t=9*index
-    let first=META[t+6].to_u64()+256*META[t+7].to_u64()
-    let field=first
-    Event { start:e.start,duration:META[t].to_u64(),seed:e.seed,visible:index>=486,
-        cloud_run:e.cloud_run,rhythm:e.rhythm,rise:META[t+1].to_u64(),
-        attack:e.attack,decay:e.decay,shape:META[t+5],glow:META[t+2],
-        ray:META[t+3],led:META[t+4].to_u16(),profile:index.to_u16(),field:field.to_u16() }
+// fit_weather.py packs two 86-byte headers. Each holds 11 triples of
+// duration, cumulative weight and mean attack in eighths of a tick,
+// 17 joint peak quantiles, then two rank scatter radii.
+priv const PULSE_HEADER:u64 = 86
+priv const PULSE_TIMES:u64 = 2*PULSE_HEADER
+priv const PULSE_KNOTS:u64 = 23
+
+priv fn peak_at(header:u64,channel:u64,rank:u64) -> u8 {
+    let k=std.num.min(rank/16,15)
+    let i=header+33+3*k+channel
+    let f=rank-16*k
+    ((PULSES[i].to_u64()*(16-f)+PULSES[i+3].to_u64()*f+8)/16).to_u8()
+}
+
+priv fn scatter_rank(mut r:u64,rank:u64,radius:u64) -> u64 {
+    let v=(512+rank+draw_weather(mut r,2*radius+1)-radius)%512
+    std.num.min(v,512-v)
+}
+
+// After the headers and 23 shared knot times, five two-channel cloud
+// curves and six three-channel bolt curves each begin with a CDF byte.
+priv fn pulse_bank(visible:bool) -> u64 {
+    let cloud=PULSE_TIMES+PULSE_KNOTS
+    if visible { cloud+5*(1+2*PULSE_KNOTS) } else { cloud }
+}
+
+priv fn prototype_index(mut r:u64,base:u64,stride:u64) -> u64 {
+    let pick=draw_weather(mut r,255)
+    let i=0u64
+    while pick>=PULSES[base+i*stride].to_u64() { i+=1 }
+    i
+}
+
+// Choose brightness and pulse shape independently of the geometry.
+pub fn plan(e:Event,multi:bool) -> Event {
+    let r=event_seed(e.seed,780)
+    let visible=e.visible
+    let header=if visible { PULSE_HEADER } else { 0u64 }
+    let t=header
+    let pick=draw_weather(mut r,255)
+    while pick>=PULSES[t+1].to_u64() { t+=3 }
+    let duration=if multi { 72u64 } else { PULSES[t].to_u64() }
+    let spread=if visible { 20u64 } else { 15u64 }
+    // Triangular timing noise around the learned mean, in eighths of a tick.
+    let jitter=draw_weather(mut r,spread)+draw_weather(mut r,spread)
+    let rise=if multi { 30u64 } else {
+        std.num.clamp((PULSES[t+2].to_u64()+5+jitter-spread)/8,8,duration-31)
+    }
+    // The branching flash takes the upper octile of the shared peak model.
+    let rank=if multi { 224u64 } else { draw_weather(mut r,257) }
+    let sky=if multi { rank } else { scatter_rank(mut r,rank,PULSES[header+84].to_u64()) }
+    let ray=if multi { rank } else { scatter_rank(mut r,rank,PULSES[header+85].to_u64()) }
+    let base=pulse_bank(visible)
+    let stride=1+PULSE_KNOTS*(if visible { 3u64 } else { 2u64 })
+    let a=prototype_index(mut r,base,stride)
+    let b=prototype_index(mut r,base,stride)
+    // Pack two indices and one of seven interpolation weights in one byte.
+    let mix=36*draw_weather(mut r,7)
+    let shape=if multi { 6+mix } else { a+6*b+mix }
+    let attack=228+draw_weather(mut r,57)
+    let decay=(if visible && !multi { 199u64 } else { 243u64 })+draw_weather(mut r,27)
+    // Sample once. Only single-stage visible channels can flash twice.
+    let repeat=if visible && !multi { draw_weather(mut r,256).to_u8() } else { 255u8 }
+    Event { start:e.start,duration,seed:e.seed,visible,rise,
+        cloud_run:e.cloud_run,rhythm:e.rhythm,attack:attack.to_u16(),
+        repeat,decay:decay.to_u16(),shape:shape.to_u8(),
+        glow:peak_at(header,0,sky),ray:peak_at(header,1,ray),
+        led:peak_at(header,2,rank).to_u16(),multiple:multi }
 }
 
 // The low three bits count consecutive short gaps. Bits 3..28 mark
@@ -51,10 +98,7 @@ pub fn next_event(seed:u64,end:u64,first:bool,cloud_run:u64,rhythm:u64) -> Event
     let tail=(rhythm>>29)&15
     let visible=if first { draw_weather(mut r,780)<294 }
                 else { clouds==4 || draw_weather(mut r,10000)<odds(26+tail) }
-    // Retain the existing draw count before sampling the gap, including
-    // the unused bolt slot for clouds. Each original has equal weight by type.
-    let slot=draw_weather(mut r,294)
-    let index=if visible { 486+slot } else { draw_weather(mut r,486) }
+    let multi=visible && draw_weather(mut r,294)==293
     let gap=0u64
     let runs=0u64
     let used=(rhythm>>3)&67108863
@@ -83,28 +127,13 @@ pub fn next_event(seed:u64,end:u64,first:bool,cloud_run:u64,rhythm:u64) -> Event
     let start=end+gap
     let event=Event { start,duration:0,seed,visible,rise:0,shape:0,
         cloud_run:if visible { 0u64 } else { clouds+1 },rhythm:runs|(used<<3)|(recent<<29),
-        attack:bend(mut r,18,54),decay:bend(mut r,18,74),
-        glow:0,ray:0,led:0,profile:index.to_u16(),field:0 }
-    with_profile(event,index)
-}
-
-// Monotone cubic Hermite interpolation from i towards j. The harmonic
-// slopes are magnitudes, so the same formula works in either direction.
-// Evaluate the distance from the nearer sample in fixed point (Q8 time).
-priv fn pulse(i:u64,j:u64,f:u64) -> u8 {
-    let a=CUES[i].to_u64()
-    let b=CUES[j].to_u64()
-    if a==b { return CUES[i] }
-    let delta=if a<b { b-a } else { a-b }
-    let g=256-f
-    let p=delta*f*f*(256+2*g)+CUES[i+4].to_u64()*f*g*g
-    let q=CUES[j+4].to_u64()*f*f*g
-    let step=std.num.min(delta,(p-q+8388608)/16777216)
-    if a<b { (a+step).to_u8() } else { (a-step).to_u8() }
+        attack:0,decay:0,
+        glow:0,ray:0,led:0,repeat:255,multiple:multi }
+    plan(event,multi)
 }
 
 pub fn stage_count(e:Event) -> u64 {
-    META[9*e.profile.to_u64()+8].to_u64()
+    if e.multiple { 6 } else { 1 }
 }
 
 // Zero is a quiet sky. During a pulse the stage is one-based so the
@@ -116,19 +145,110 @@ priv fn stage_at(e:Event,age:u64) -> u64 {
     s
 }
 
+// Interpolate time and prototype weight before rounding to an output byte.
+priv fn pulse_level(a:u64,b:u64,step:u64,f:u64,weight:u64,peak:u64) -> u8 {
+    let x=PULSES[a].to_u64()*(256-f)+PULSES[a+step].to_u64()*f
+    let y=PULSES[b].to_u64()*(256-f)+PULSES[b+step].to_u64()*f
+    let full=255u64*256*16
+    (((x*(16-weight)+y*weight)*peak+full/2)/full).to_u8()
+}
+
+priv fn envelope(e:Event,age:u64,stage:u64) -> Cue {
+    // Q8 time is measured from the peak, biased by 16 ticks.
+    let time=if age<e.rise { 4096-std.num.min(4096,(e.rise-age)*e.attack.to_u64()) }
+             else { 4096+(age-e.rise)*e.decay.to_u64() }
+    if time>=256*PULSES[PULSE_TIMES+PULSE_KNOTS-1].to_u64() {
+        return Cue { exposure:stage,sky:0,bolt:0,keys:0 }
+    }
+    let k=PULSE_TIMES
+    while time>=256*PULSES[k+1].to_u64() { k+=1 }
+    let lo=PULSES[k].to_u64()
+    let f=(time-256*lo)/(PULSES[k+1].to_u64()-lo)
+    let channels=if e.visible { 3u64 } else { 2u64 }
+    let stride=1+PULSE_KNOTS*channels
+    let pos=pulse_bank(e.visible)+1+(k-PULSE_TIMES)*channels
+    let code=e.shape.to_u64()
+    let a=pos+(code%6)*stride
+    let b=pos+(code/6%6)*stride
+    let weight=code/36
+    let sky=pulse_level(a,b,channels,f,weight,e.glow.to_u64())
+    let bolt=if e.visible { pulse_level(a+1,b+1,channels,f,weight,e.ray.to_u64()) } else { 0u8 }
+    let keys=pulse_level(a+channels-1,b+channels-1,channels,f,weight,e.led.to_u64())
+    Cue { exposure:stage,sky,bolt,keys }
+}
+
+priv fn attenuate(level:u8,gain:u64) -> u8 {
+    ((level.to_u64()*gain+128)/256).to_u8()
+}
+
+// The channel rises abruptly against the slower ambient light. The
+// next stroke follows the exact same channel after 4 to 7 ticks. Work
+// only with elapsed ticks so missing a frame never shifts the pulse.
+priv fn single(e:Event,age:u64) -> Cue {
+    let c=envelope(e,age,1)
+    if age<e.rise {
+        let gain=if age+1==e.rise { 153u64 } else { 34u64 }
+        c.bolt=attenuate(c.bolt,gain)
+        c.sky=attenuate(c.sky,206)
+        c.keys=attenuate(c.keys,213)
+    } else if age>e.rise {
+        let t=age-e.rise
+        // Let the ionized channel persist briefly as the light decays.
+        c.bolt=attenuate(envelope(e,age-1,1).bolt,252)
+        let code=e.repeat.to_u64()
+        if code<64 {
+            let gap=4+(code&3)
+            if t<gap {
+                let drop=if t==1 { 171u64 } else if t==2 { 83u64 } else { 30u64 }
+                c.bolt=attenuate(c.bolt,drop)
+                c.sky=attenuate(c.sky,108+drop/2)
+                c.keys=attenuate(c.keys,99+drop/2)
+            } else {
+                let again=envelope(e,age-gap,1)
+                // A faster tail prevents small fluctuations in the original
+                // light curve from turning into an extra bright crossing.
+                let strength=(142+3*(code>>2))*(32-std.num.min(32u64,t-gap))/32
+                c.bolt=attenuate(again.bolt,strength)
+                c.sky=attenuate(again.sky,strength)
+                c.keys=attenuate(again.keys,strength)
+            }
+        }
+    }
+    c
+}
+
 pub fn event_cue(e:Event,tick:u64) -> Cue {
     if tick<e.start || tick-e.start>=e.duration {
         return Cue { exposure:0,sky:0,bolt:0,keys:0 }
     }
     let age=tick-e.start
-    let bucket=2*(e.duration+(if e.visible { 73u64 } else { 0u64 }))
-    let base=BASE[bucket].to_u64()+256*BASE[bucket+1].to_u64()
-    let i=7*(base+e.duration*e.shape.to_u64()+age)
-    let shift=if age<e.rise { e.attack.to_u64() } else { e.decay.to_u64() }
-    let amount=if shift<256 { 256-shift } else { shift-256 }
-    let f=(amount*CUES[i+3].to_u64()+127)/255
-    if f==0 { return Cue { exposure:stage_at(e,age),sky:CUES[i],bolt:CUES[i+1],keys:CUES[i+2] } }
-    // Both boundaries, native cue, extrema and silence transitions are fixed.
-    let j=if shift<256 { i-7 } else { i+7 }
-    Cue { exposure:stage_at(e,age),sky:pulse(i,j,f),bolt:pulse(i+1,j+1,f),keys:pulse(i+2,j+2,f) }
+    if e.visible && !e.multiple { return single(e,age) }
+    let stage=stage_at(e,age)
+    let c=envelope(e,age,stage)
+    // Build the six-stage attack by overlapping a diffuse precursor with
+    // a leader and a brighter discharge, reusing the same learned pulses.
+    if e.multiple && age<e.rise {
+        let early=e
+        early.visible=false
+        early.rise=12
+        early.attack=222
+        early.shape=0
+        early.glow=peak_at(0,0,32)
+        early.led=peak_at(0,2,32).to_u16()
+        let p=envelope(early,age,1)
+        // A weaker leader crests between the third and fifth changes.
+        let leader=e
+        leader.rise=e.rise-4
+        leader.attack=128
+        leader.ray=(e.ray.to_u64()*3/4).to_u8()
+        let first=envelope(leader,age,stage)
+        c.bolt=std.num.max(c.bolt,first.bolt)
+        let halo=e
+        halo.rise=PHASES[4].to_u64()
+        halo.attack=170
+        let h=envelope(halo,std.num.min(halo.rise,age),stage)
+        c.sky=std.num.max(h.sky,p.sky)
+        c.keys=std.num.max(h.keys,p.keys)
+    }
+    c
 }

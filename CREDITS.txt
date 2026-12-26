@@ -73,8 +73,7 @@ The source clips and their audio are not distributed with this program.
 
 Blood runtime portions are covered by LICENSES/Blood.txt.
 
-Blood Lightning, procedural edition
-Statistical models of cloud texture, channel topology, diffusion, event
-timing and the keyboard pulse were fitted to the full-detail project.
-This version creates its fields in memory. It carries a 5 × 7 alphabet
-with seed 230717 and compact model parameters. It contains no footage.
+Blood Lightning generator
+The full-detail project supplied measurements of bends, widths, branching,
+cloud texture, glow and event timing. This edition synthesizes new strikes
+from aggregate statistics. It includes a 5 by 7 alphabet and no footage.

@@ -1,123 +1,135 @@
-"""Fit the 60 Hz time and intensity tables from live.json and track.bin."""
-from pathlib import Path
+#!/usr/bin/env python3
+"""Fit the shared 60 Hz pulse model. Usage: fit_weather.py DECODED_DIR pulses.bin"""
+
 import argparse
 import json
-import math
+from pathlib import Path
+
 import numpy as np
 
-HERE = Path(__file__).resolve().parents[1]
+
+# Offsets from the strike, with single-frame detail around the sharp attack.
+KNOTS = np.array([-16, -12, -10, -8, -6, -5, -4, -3, -2, -1, 0, 1, 3, 5,
+                  7, 10, 13, 16, 20, 25, 30, 38, 41])
+GRID = np.arange(KNOTS[0], KNOTS[-1] + 1)
+PROTOTYPES = (5, 6)
 
 
-def frames(wave, rise):
-    """Store unmodified cues, a shared phase window and monotone Hermite slopes."""
-    n = wave.shape[1]
-    fixed = np.zeros(n, bool)
-    fixed[[0, rise, n-1]] = True
-    slopes = np.zeros_like(wave)
-    for channel, y in enumerate(wave.astype(float)):
-        delta = np.diff(y)
-        a, b = delta[:-1], delta[1:]
-        m = a*b > 0
-        slopes[channel, 1:-1][m] = np.rint(abs(2*a[m]*b[m]/(a[m]+b[m])))
-        # Pin both sides of silence, and all extrema including flat tops
-        # and valleys. Flat zero channels impose no timing constraint.
-        edges = np.flatnonzero((y[:-1]==0) != (y[1:]==0))
-        fixed[edges] = fixed[edges+1] = True
-        changes = np.flatnonzero(delta)
-        for left, right in zip(changes, changes[1:]):
-            if delta[left]*delta[right] < 0:
-                fixed[left+1:right+1] = True
-    window = np.zeros(n, np.uint8)
-    anchors = np.flatnonzero(fixed)
-    for lo, hi in zip(anchors, anchors[1:]):
-        if hi-lo >= 3:
-            phase = np.arange(1, hi-lo)/(hi-lo)
-            window[lo+1:hi] = np.rint(255*np.sin(np.pi*phase)**2)
-    return np.column_stack((wave.T, window, slopes.T))
+def read_source(root):
+    events = json.loads((root / 'live.json').read_text())['events']
+    track = np.fromfile(root / 'track.bin', 'u1', count=5 * 324000).reshape(5, -1)
+    if len(events) != 780 or sum(e['len'] for e in events) != 41340:
+        raise ValueError('Unexpected reference score')
+    for e in events:
+        start, length = e['start'], e['len']
+        wave = track[2:, start:start + length].astype(float)
+        visible = e['kind'] == 'bolt'
+        if bool(wave[1].any()) != visible or not wave[0].any() or not wave[2].any():
+            raise ValueError('Event and track disagree')
+        # The branching sequence will be synthesized from the single pulses.
+        if len(e['m']) == 1:
+            yield visible, length, e['peak'] - start, wave
+
+
+def peak_model(peaks):
+    """Interpolate marginal quantiles with correlated ranks driven by LED rank.
+
+    Estimate how far to scatter the two other ranks by matching the observed
+    Pearson correlations. Reflect at each end to keep the marginals uniform.
+    """
+    table = np.rint(np.quantile(peaks, np.linspace(0, 1, 17), axis=0))
+    rank = np.arange(257)
+    led = np.interp(rank, np.arange(17) * 16, table[:, 2])
+    offsets = np.linspace(-1, 1, 33)
+    radii = []
+    for ch in (0, 1):
+        if not peaks[:, ch].any():
+            radii.append(0)
+            continue
+        target = np.corrcoef(peaks[:, ch], peaks[:, 2])[0, 1]
+        errors = []
+        for radius in range(129):
+            shifted = rank[:, None] + np.rint(radius * offsets)
+            reflected = 256 - abs(shifted % 512 - 256)
+            values = np.interp(reflected, np.arange(17) * 16, table[:, ch])
+            corr = np.corrcoef(values.ravel(), np.repeat(led, len(offsets)))[0, 1]
+            errors.append(abs(target - corr))
+        radii.append(np.argmin(errors))
+    return [*table.ravel(), *radii]
+
+
+def clusters(curves, count):
+    """Deterministic Lloyd clustering in joint peak-normalized frame space."""
+    x = curves.reshape(len(curves), -1)
+    # Split the highest-error cluster using per-frame standard deviations.
+    centers = x.mean(axis=0, keepdims=True)
+    labels = np.zeros(len(x), dtype=int)
+    while len(centers) < count:
+        energy = ((x - centers[labels]) ** 2).sum(axis=1)
+        group = np.bincount(labels, weights=energy).argmax()
+        spread = x[labels == group].std(axis=0)
+        centers = np.vstack([centers, centers[group] + spread])
+        for _ in range(60):
+            dist = np.array([((x - center) ** 2).sum(axis=1) for center in centers])
+            updated = dist.argmin(axis=0)
+            if np.array_equal(labels, updated):
+                break
+            labels = updated
+            centers = np.array([x[labels == i].mean(axis=0) for i in range(len(centers))])
+    sizes = np.bincount(labels)
+    if len(sizes) != count or sizes.min() < 3:
+        raise ValueError('Insufficient support for joint prototypes')
+    return [curves[labels == i] for i in np.argsort(-sizes, kind="stable")]
+
+
+def prototype(curves):
+    # Fit to the actual linear interpolator. Preserve a silent majority at
+    # either edge, so long outliers cannot leave the whole cluster glowing.
+    basis = np.array([np.interp(GRID, KNOTS, row) for row in np.eye(len(KNOTS))])
+    levels = np.linalg.lstsq(basis.T, curves.mean(axis=0), rcond=None)[0]
+    levels[(curves[:, KNOTS - GRID[0]] == 0).mean(axis=0) >= 0.5] = 0
+    levels[KNOTS == 0] = 1
+    return np.rint(255 * levels.clip(0, 1))
 
 
 def fit(root):
-    events = json.loads((root/'live.json').read_text())['events']
-    data = np.fromfile(root/'track.bin', 'u1')
-    assert len(events)==780 and data.size==1622494
-    raw = data[:1620000].reshape(5,-1)
-    ids = raw[0].astype(int)+256*raw[1].astype(int)
-    lookup = data[-1570:].view('<u2')
-    start, duration, rise = np.array([[e['start'], e['len'], e['peak']-e['start']] for e in events]).T
-    visible = np.array([e['kind']=='bolt' for e in events])
-    gaps = start - np.roll(start+duration,1)
-    gaps[0] += raw.shape[1]
-    # The diffuse and channel fits are stored in map order, separately
-    # for each kind. Preserve which light field produced each joint cue.
-    diffuse = np.cumsum(lookup == 0) - 1
-    fields = []
-    phases = []
-    waves = []
-    for i, e in enumerate(events):
-        frame = slice(start[i],start[i]+duration[i])
-        assert list(np.setdiff1d(ids[frame], [0])) == e['m']
-        assert bool(np.any(lookup[np.array(e['m'])-1])) == visible[i]
-        indices = np.array(e['m'])-1
-        assert np.all((lookup[indices] != 0) == visible[i])
-        ids_for_event = lookup[indices].astype(int)-1 if visible[i] else diffuse[indices]
-        assert np.all(np.diff(ids_for_event) == 1)
-        fields.append((int(ids_for_event[0]), len(ids_for_event)))
-        if len(ids_for_event)>1:
-            # Keep the phase of the rare branching sequence, with the
-            # switch tick for each field relative to the start of the cue.
-            assert len(ids_for_event)==6 and not phases
-            visits = ids[frame].astype(int) - indices[0]
-            assert np.all(np.diff(visits) >= 0)
-            phases = [int(np.flatnonzero(visits==k)[0]) for k in range(1,7)]
-        waves.append(raw[2:,frame])
-    assert duration.sum()==np.count_nonzero((ids!=0) | (raw[4]!=0))
-    levels = np.array([w.max(1) for w in waves])
-    assert np.array_equal(levels[:,1]>0,visible) and visible.sum()==294
-    unique, counts = np.unique(gaps,return_counts=True)
-    gap_table = np.repeat(unique, counts//math.gcd(*counts))
-    assert len(gap_table)==26 and (gap_table<=120).sum()==9
-    history = sum(np.roll(visible,k+1)*(1<<k) for k in range(4))
-    odds = [round(10000*visible[history==k].mean()) for k in range(16)]
-    # shape stays one byte: index within the (type, duration) bucket.
-    order = np.lexsort((rise, duration, visible))
-    assert rise[order[-1]] == 30 and duration.max()==72
-    bases = np.zeros((2,73), '<u2')
-    rows, samples = [], []
-    cursor = 0
-    for j, i in enumerate(order):
-        key = int(visible[i]), duration[i]
-        if j==0 or key!=prev:
-            bases[key] = cursor
-            first = j
-        prev = key
-        assert j-first < 256
-        field, count = fields[i]
-        assert 0 <= field < (299 if visible[i] else 486)
-        rows.append([duration[i], rise[i], *levels[i], j-first,
-                     field % 256, field // 256, count])
-        samples.append(frames(waves[i], rise[i]))
-        cursor += duration[i]
-    assert cursor == 41340 and cursor < 65536
-    return {
-        'phases': bytes(phases),
-        'odds': np.r_[gap_table,odds].astype('<u2').tobytes(),
-        'meta': np.asarray(rows,dtype=np.uint8).tobytes(),
-        'base': bases.astype('<u2').tobytes(),
-        'cues': np.concatenate(samples).astype(np.uint8).tobytes(),
-    }
+    events = list(read_source(root))
+    headers, shapes = [], []
+    for visible, count in enumerate(PROTOTYPES):
+        rows = [(d, r, w) for v, d, r, w in events if v == visible]
+        durations = np.array([d for d, _, _ in rows])
+        rises = np.array([r for _, r, _ in rows])
+        peaks = np.array([w.max(axis=1) for _, _, w in rows])
+        if len(rows) != (486, 293)[visible] or len(np.unique(durations)) != 11:
+            raise ValueError('Unexpected type or duration distribution')
+        for d in np.unique(durations):
+            headers.extend([d, round(255 * (durations <= d).mean()),
+                            round(8 * rises[durations == d].mean())])
+        headers.extend(peak_model(peaks))
+        channels = (0, 1, 2) if visible else (0, 2)
+        curves = np.array([
+            [np.interp(GRID, np.arange(d) - r, w[ch] / peak[ch], left=0, right=0)
+             for ch in channels] for (d, r, w), peak in zip(rows, peaks)
+        ]).transpose(0, 2, 1)
+        groups = clusters(curves, count)
+        cumulative = 0
+        for group in groups:
+            cumulative += len(group)
+            shapes.append(round(255 * cumulative / len(rows)))
+            shapes.extend(prototype(group).ravel())
+        print(('cloud', 'bolt')[visible], 'cluster sizes', [len(g) for g in groups])
+    # Both kind headers, common time grid biased by 16, then weighted curves.
+    model = np.array([*headers, *(KNOTS + 16), *shapes])
+    if model.size != 850 or model.min() < 0 or model.max() > 255:
+        raise ValueError('Invalid pulse model')
+    return model.astype('u1').tobytes()
 
 
-if __name__=='__main__':
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('root',type=Path,help='Directory containing live.json and track.bin')
-    ap.add_argument('--check',action='store_true')
-    ap.add_argument('--out',type=Path,default=HERE/'data')
-    args=ap.parse_args()
-    for name,blob in fit(args.root).items():
-        dst=args.out/(name+'.bin')
-        if args.check:
-            if dst.read_bytes()!=blob:
-                raise SystemExit(f'{name} is stale')
-        else:
-            dst.write_bytes(blob)
-    print('780 events, 294 visible, 486 cloud, 41340 joint ticks')
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help='Directory with live.json and track.bin')
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    model = fit(args.source)
+    args.output.write_bytes(model)
+    print(len(model), 'bytes')

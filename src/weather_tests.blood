@@ -114,3 +114,41 @@ test "run counts are explicit and the origin never changes a measured gap" {
         assert found
     }
 }
+
+test "one rapid attack and an optional weaker return along the same channel" {
+    let visible=0u64
+    let repeats=0u64
+    for seed in 0..10000u64 {
+        let e=next_event(seed,0,true,0,0)
+        if !e.visible || e.multiple {
+            assert e.repeat==255
+            continue
+        }
+        visible+=1
+        let t=e.start+e.rise
+        let main=event_cue(e,t)
+        assert main.bolt==e.ray && main.keys.to_u16()==e.led
+        assert event_cue(e,t-2).bolt.to_u64()*5<main.bolt.to_u64()
+        let crossings=0u64
+        let above=false
+        for j in 0..e.duration {
+            let c=event_cue(e,e.start+j)
+            assert c.exposure==1
+            assert c.bolt<=main.bolt && c.sky<=main.sky && c.keys<=main.keys
+            let now=2*c.bolt.to_u64()>=main.bolt.to_u64()
+            if now && !above { crossings+=1 }
+            above=now
+        }
+        if e.repeat<64 {
+            repeats+=1
+            assert crossings==2
+            let next=t+4+(e.repeat.to_u64()&3)
+            let trough=event_cue(e,next-1)
+            let second=event_cue(e,next)
+            assert second.bolt>trough.bolt && second.bolt<main.bolt
+            assert second.sky>trough.sky && second.sky<main.sky
+            assert second.keys>trough.keys && second.keys<main.keys
+        } else { assert crossings==1 }
+    }
+    assert repeats*100>visible*22 && repeats*100<visible*28
+}
