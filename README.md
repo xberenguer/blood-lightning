@@ -74,9 +74,30 @@ The comparison uses **uncompressed pattern data**. Each close-up shows part of t
 
 ### What gets lost?
 
-Look back at **005**. With random movement turned off, the original and reconstructed outlines line up for comparison. Both versions put 188 cells above the brightness threshold of 90 out of 255. Of these, **166 are in exactly the same place**. Find the small detached orange spark at the upper left. The tracing step missed it. The sharp turn at the tip also came out smoother.
+With random movement off, we can lay each redraw over its original. A cell counts as bright when its brightness is above **90 out of 255**.
 
-![Matching cells in white, original-only cells in orange, regenerated-only cells in blue](docs/overlap.png)
+**White** marks cells that are bright in both versions. **Orange** marks cells bright only in the original. **Blue** marks cells bright only in the redraw. The overlap score divides the shared count by the average of the two bright-cell counts.
+
+**[005](https://xberenguer.github.io/blood-lightning/Traces.html#005)**　Both versions have 188 bright cells, but only 166 line up. The redraw misses the detached five-cell spark at the upper left and smooths the hook at the tip.
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/overlap-005-small.png">
+  <img src="docs/overlap-005.png" alt="Bolt 005. 88.3% overlap. The original has 188 bright cells and the redraw has 188. 166 are bright in both, 22 only in the original and 22 only in the redraw.">
+</picture>
+
+**[372](https://xberenguer.github.io/blood-lightning/Traces.html#372)**　Follow the short branch hanging from the arch. Its center stays white. The orange cells along its edges show where the original was wider.
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/overlap-372-small.png">
+  <img src="docs/overlap-372.png" alt="Bolt 372. 79.3% overlap. The original has 277 bright cells and the redraw has 265. 215 are bright in both, 62 only in the original and 50 only in the redraw.">
+</picture>
+
+**[086](https://xberenguer.github.io/blood-lightning/Traces.html#086)**　Follow the fork down from the middle. The blue cells near the bottom show where the redraw extends beyond the original bright line.
+
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/overlap-086-small.png">
+  <img src="docs/overlap-086.png" alt="Bolt 086. 83.1% overlap. The original has 2,377 bright cells and the redraw has 2,316. 1,951 are bright in both, 426 only in the original and 365 only in the redraw.">
+</picture>
 
 ### Where do the clouds come from?
 
