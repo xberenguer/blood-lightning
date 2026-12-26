@@ -43,27 +43,34 @@ The left picture is a frame from the previous photo-based wallpaper. Follow the 
 
 ### What does Blood actually keep?
 
-The [fitting tool](tools/fit_bolts.py) follows the brightest lines in the original light map and marks their bends. Each point takes **six bytes**. Four store its position, one stores brightness and one stores width. Blood joins the points and spreads light into the surrounding clouds.
+The original wallpaper stored each bolt on a 512 × 238 grid and its glow on a second grid. At one byte per cell, that’s **121,856 bytes** per map and **243,712 bytes** for both.
+
+Blood [traces the bends](tools/fit_bolts.py) and stores **six bytes per point**. Four give its position, one gives its brightness and one gives its width. Blood uses these points to redraw the bolt and light the surrounding clouds.
+
+The comparison uses **uncompressed pattern data**. Each close-up shows part of the original bolt map. The totals exclude image files and the memory needed to draw a frame.
 
 **[Compare every visible bolt](https://xberenguer.github.io/blood-lightning/Traces.html#005)** · Browse all 294 bolts. Pattern 014 has six stages, bringing the total to 299 drawings.
 
-**[005](https://xberenguer.github.io/blood-lightning/Traces.html#005)**
+**[005](https://xberenguer.github.io/blood-lightning/Traces.html#005)**　This is the bolt from the three skies above. Follow its long path to the two small forks.
 
-This is the bolt from the three skies above. Follow its long path to the two small forks. The whole pattern takes **1,200 bytes** in memory.
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/bolt-005-small.png">
+  <img src="docs/bolt-005.png" alt="Bolt 005. A long hooked bolt with two small forks. The original close-up shows 100 × 60 cells (6,000 bytes). Blood stores 42 points on 3 paths. The third panel shows the result with random movement off. The original bolt and glow maps use 243,712 bytes. The points use 252 bytes and the remaining data uses 948 bytes. That gives 1,200 bytes in all, 99.51% less data.">
+</picture>
 
-![Pattern 005. Original light, 42 stored points on three paths and the reconstructed hook.](docs/trace.png)
+**[372](https://xberenguer.github.io/blood-lightning/Traces.html#372)**　Look just left of the highest bend. Blood keeps the short branch and the light below it on separate paths, preserving the gap.
 
-**[372](https://xberenguer.github.io/blood-lightning/Traces.html#372)**
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/bolt-372-small.png">
+  <img src="docs/bolt-372.png" alt="Bolt 372. An arch with a gap on the left and two separate branches below. The original close-up shows 205 × 107 cells (21,935 bytes). Blood stores 171 points on 4 paths. The third panel shows the result with random movement off. The original bolt and glow maps use 243,712 bytes. The points use 1,026 bytes and the remaining data uses 950 bytes. That gives 1,976 bytes in all, 99.19% less data.">
+</picture>
 
-Look just left of the highest bend. A gap separates the short branch from the light below it. Blood stores those sections as separate paths.
+**[086](https://xberenguer.github.io/blood-lightning/Traces.html#086)**　Follow the fork down from the middle. Its fine branches account for many of the 26 paths in this bolt.
 
-![Pattern 372. Four paths with 171 points preserve the arch and its gaps in 1,976 bytes.](docs/trace-372.png)
-
-**[086](https://xberenguer.github.io/blood-lightning/Traces.html#086)**
-
-Follow the fork that runs down from the middle. Its fine branches account for many of the **26 paths** in this drawing.
-
-![Pattern 086. The 419 points and supporting data take 3,508 bytes in memory.](docs/trace-086.png)
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/bolt-086-small.png">
+  <img src="docs/bolt-086.png" alt="Bolt 086. A branching bolt with a long downward fork. The original close-up shows 481 × 238 cells (114,478 bytes). Blood stores 419 points on 26 paths. The third panel shows the result with random movement off. The original bolt and glow maps use 243,712 bytes. The points use 2,514 bytes and the remaining data uses 994 bytes. That gives 3,508 bytes in all, 98.56% less data.">
+</picture>
 
 ### What gets lost?
 
