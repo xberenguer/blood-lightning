@@ -38,7 +38,7 @@ pub fn main() -> u8 {
         defer { Host.release(header) }
         if !transfer(header,64,false) { return 2 }
         let n=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
-        if n==20261226 { return multi(header) }
+        if n==20261226 || n==20261227 { return multi(header) }
         if n<1 || n>1000000 { return 2 }
         let a=std.ffi.MutPtr.from_raw<f64>(header+8)
         let t=a.read_at(0)

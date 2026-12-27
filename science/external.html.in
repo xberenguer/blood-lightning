@@ -1,0 +1,72 @@
+<!doctype html><html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Lightning · Two currents in New Mexico</title>
+<style>
+:root{color-scheme:dark;--base:#101216;--ink:#f1f4f8;--mute:#a8b4c4;--blue:#89cbff;--orange:#ffc281;--green:#73dec2;--line:#343e48}
+*{box-sizing:border-box}body{background:var(--base);color:var(--ink);margin:0;font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1460px;margin:auto;padding:30px 4vw}h1,h2,p{margin:0}h1{font-size:clamp(29px,3.05vw,46px);letter-spacing:-.045em;line-height:1.14;margin:20px 0 8px}h2{letter-spacing:-.025em;font-size:21px}p,footer{color:var(--mute)}header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;letter-spacing:1.7px;color:var(--blue);font-size:12px;font-weight:700}
+header span{color:var(--mute)}nav,aside,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px}nav{margin:24px 0 16px;justify-content:space-between}button,select{border-radius:8px;font:inherit;background:#1b222b;border:1px solid #445363;padding:7px 11px;color:white;cursor:pointer}
+select{margin-left:8px}input{accent-color:var(--blue)}.legend{font-size:14px;font-weight:550;gap:16px}.legend b:before{content:'';display:inline-block;width:24px;vertical-align:middle;border-top:3px solid;margin-right:7px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}article{background:#181d24;padding:19px;border-radius:12px;border:1px solid #28313b}
+article p{font-size:14px}svg{width:100%;display:block;font:13px system-ui;touch-action:pan-y;margin-top:12px}
+.stats{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0 12px}strong{display:block;font-size:22px;letter-spacing:-.02em}small{font-size:13px;color:var(--mute)}
+aside{border-bottom:1px solid var(--line);padding:18px 0}aside input{flex:1;min-width:80px}output{font-weight:600;min-width:87px}#read{color:var(--mute);font-size:14px;margin:10px 0 18px}footer{font-size:14px;margin-top:15px}
+a{color:var(--blue)}.axis{fill:#a9b5c4}.gridLine{stroke:#36414c;stroke-width:1}
+@media(max-width:900px){.grid{grid-template-columns:1fr}main{padding:20px 3.5vw}article{padding:14px}.legend{font-size:13px}nav{gap:12px}select{margin:3px 0}.stats{gap:7px}strong{font-size:18px}small{font-size:12px}aside{gap:8px}}
+</style>
+<main>
+<header>BLOOD LIGHTNING <span>LANGMUIR LABORATORY · NEW MEXICO</span></header>
+<h1>Can Blood predict the current after the peak?</h1>
+<p>We supplied the peak time and the first 28 samples. The shaded region contains 50 readings hidden during fitting.</p>
+<nav><div class="legend"><b>Measured</b><b style="color:var(--blue)">Blood · two terms</b><b style="color:var(--orange)" id="control">One term</b></div>
+<label>Compare with <select id="method"><option value="2">One term</option><option value="3">Exponential decay</option><option value="4">Last two readings</option><option value="5">Zero excess</option></select></label></nav>
+<div class="grid">
+<article><h2>15 August 2014</h2><p>The two decay rates follow the falling current more closely.</p><div id="chart0"></div><div class="stats"></div><p>The predicted area under the curve fell just outside the 10% target. Both terms start from the same assumed onset.</p></article>
+<article><h2>23 July 2012</h2><p>The measured current surges again around 150 µs.</p><div id="chart1"></div><div class="stats"></div><p>Neither decay term can produce a new surge this late. The average of the last two visible readings beat both pulse fits.</p></article>
+</div>
+<aside><button id="play">Replay</button><input aria-label="Sample in recorded order" type="range" min="0" max="77" value="57" id="step"><output></output></aside>
+<div id="read" aria-live="polite"></div>
+<p>Each panel uses its own scale in amperes. Both show absolute departure from the local background. The area measures current magnitude over time. These two rocket-triggered flashes do not establish prediction accuracy for other storms.</p>
+<footer>Adapted from <a href="https://doi.org/10.5281/zenodo.8030739">da Silva et al. (2023)</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Columns selected, peaks aligned and model predictions added. <a href="https://doi.org/10.1029/2023GL105041">Measurement methods</a>.</footer>
+</main>
+<script>
+const data=MEASUREMENTS
+const $=s=>document.querySelector(s),method=$('#method'),step=$('#step'),play=$('#play')
+let timer=0
+const fmt=n=>Math.round(n).toLocaleString('en-US')
+const pos=t=>68+480*(t+80)/310
+function draw(){
+ const choice=+method.value,ix=+step.value
+ $('#control').textContent=method.selectedOptions[0].text
+ const cursor=[]
+ data.forEach((d,i)=>{
+   const ceiling=i?1100:12000, yt=a=>245-203*a/ceiling
+   const coord=(n,q)=>pos(d.t[n])+','+yt(q)
+   const poly=(k,c)=>'<polyline stroke="'+c+'" stroke-width="2.6" fill="none" stroke-linejoin="round" points="'+d.y[k].slice(0,timer?Math.max(0,ix+1-(k?28:0)):78).map((a,j)=>coord(j+(k?28:0),a)).join(' ')+'"/>'
+   let svg='<svg viewBox="0 0 565 295" role="img" aria-label="Current magnitude and predictions in amperes"><rect x="'+pos(30)+'" y="39" width="'+(548-pos(30))+'" height="206" fill="#213447"/><g class="axis"><text x="10" y="21">A</text><text x="77" y="21">Supplied</text><text x="251" y="21" fill="#9acdf9">Hidden from the fit</text>'
+   for(let j=0;j<5;j++){
+     const q=j*ceiling/4,v=yt(q)
+     svg+='<path class="gridLine" d="M68 '+v+'H548"/><text x="58" text-anchor="end" y="'+(v+4)+'">'+fmt(q)+'</text>'
+   }
+   for(const t of [-80,-40,0,40,80,120,160,200])svg+='<text x="'+pos(t)+'" y="265" text-anchor="middle">'+t+'</text>'
+   svg+='<text x="308" y="290" text-anchor="middle">Time from sampled peak (µs)</text></g>'
+   svg+=poly(choice,'#ffc281')+poly(1,'#89cbff')+poly(0,'#f1f4f8')
+   svg+='<path stroke="#94a3b6" stroke-dasharray="4 4" d="M'+pos(d.t[ix])+' 39V245"/>'
+   for(const [k,c] of [[choice,'#ffc281'],[1,'#89cbff'],[0,'white']])if(!k||ix>=28)svg+='<circle r="4" cx="'+pos(d.t[ix])+'" cy="'+yt(d.y[k][ix-(k?28:0)])+'" fill="'+c+'"/>'
+   $('#chart'+i).innerHTML=svg+'</svg>'
+   document.querySelectorAll('.stats')[i].innerHTML=[['Blood RMS error',fmt(d.rms[1])+' A','#89cbff'],['Comparison RMS error',fmt(d.rms[choice])+' A','#ffc281'],['Blood area error',(100*d.area[1]).toFixed(1)+'%','white']].map(([title,v,c])=>'<div><small>'+title+'</small><strong style="color:'+c+'">'+v+'</strong></div>').join('')
+   cursor.push(d.date.slice(0,4)+' measured '+fmt(d.y[0][ix])+' A'+(ix>=28?' · Blood '+fmt(d.y[1][ix-28])+' A':''))
+ })
+ $('output').textContent=Math.round(data[0].t[ix])+' µs'
+ $('#read').textContent=cursor.join('     /     ')
+}
+function stop(){clearInterval(timer);timer=0;play.textContent='Replay'}
+method.onchange=draw
+step.oninput=()=>{stop();draw()}
+play.onclick=()=>{if(timer){stop();draw();return}step.value=0;play.textContent='Pause';timer=setInterval(()=>{step.value=+step.value+1;if(+step.value===77)stop();draw()},90);draw()}
+for(const e of document.querySelectorAll('[id^=chart]'))e.onpointerdown=ev=>{
+ const r=e.getBoundingClientRect();stop()
+ step.value=Math.round(((ev.clientX-r.left)*565/r.width-68)/480*310/4);draw()
+}
+draw()
+</script></html>

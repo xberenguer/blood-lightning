@@ -85,3 +85,28 @@ python -B comparison.py
 ```
 
 For the existing saved data use holdout.py with the directory containing the three .window files and omit --extract. Directory paths can differ between a restored archive and the original worktree. Rebuilding the HTML does not require downloading the entire archive.
+
+## New Mexico current test
+
+[Independent site protocol](LANGMUIR.md) · [locked file hashes](langmuir.sha256) · [data and license](https://doi.org/10.5281/zenodo.8030739)
+
+Place the original polarity_asymmetries_data.zip from the deposit in an input directory. No extraction or MATLAB installation is required. The reader checks identity, MAT layout, dimensions and columns. The source clock contains small variations. The new explicit-time input to Blood evaluates and integrates directly on this clock. Python estimates coefficients from the visible part. The reporting code reads the resulting CSVs offline.
+
+```sh
+python -B build.py
+sha256sum -c langmuir.sha256
+python -B external.py
+python -B external.py out/records
+python -B external_report.py
+```
+
+One flash per date, hidden sampled times from roughly +32 to +228 µs relative to the supplied peak. Absolute excursions above or below a local background were scored, without a signed charge inference. RMS current errors in A follow.
+
+| Flash | Two terms | One term | Exponential | Last two mean | Background | Two-term area error |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014-08-15 | 293.6 | 1,251.7 | 785.0 | 4,366.6 | 2,995.5 | −10.22% |
+| 2012-07-23 | 233.5 | 249.2 | 249.0 | 181.2 | 250.3 | −85.17% |
+
+**The two-term candidate failed the preselected criterion.** In 2014 the area discrepancy narrowly exceeded 10%. In 2012 the second surge near +148 µs reached 671 A above background while the model gave 17 A. Both fitted slow terms reached the 80 µs lower bound. The clipping screens gave no warning. No instrument-level guarantee against clipping is available. The earlier field solver and the desktop are unchanged. Keep these two flashes as evaluated cases. Explore mechanisms for renewed current and evolving background on other storms. Guard against adding a pulse at a peak found in a withheld period.
+
+Derived from C. L. da Silva, W. P. Winn, M. C. Taylor, G. D. Aulich, S. J. Hunyady, K. B. Eack, H. E. Edens, R. G. Sonnenfeld, P. R. Krehbiel, E. M. Eastvedt and J. J. Trueblood (2023), [two Langmuir flashes, v1](https://doi.org/10.5281/zenodo.8030739), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include column and time selection, local baseline subtraction, absolute values, alignment and model comparison.

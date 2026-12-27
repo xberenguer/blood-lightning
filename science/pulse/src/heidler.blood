@@ -34,6 +34,8 @@ pub fn sample(rows:std.ffi.MutPtr<f64>, count:u64, time:f64) -> Sample needs { H
 
 // Header words are marker, sample count, term count, first time, dt and
 // three reserved zeroes. Each term holds onset, I0, n, rise and decay.
+// Marker 20261227 uses zero start and dt, with n explicit sample times
+// (binary64 seconds) appended after the terms. Marker 20261226 is uniform.
 // The result has rows (I, dI/dt, integral I dt, integral I² dt).
 pub fn multi(header:u64) -> u8 needs { Host,std.Unsafe } {
     let words=std.ffi.MutPtr.from_raw<u64>(header)
@@ -43,7 +45,10 @@ pub fn multi(header:u64) -> u8 needs { Host,std.Unsafe } {
     let start=a.read_at(3)
     let dt=a.read_at(4)
     if n<1 || n>1000000 || k<1 || k>64 { return 2 }
-    if !(std.f64.abs(start)<=1000.0 && dt>=1.0e-15 && dt<=1.0) { return 2 }
+    let measured=words.read_at(0)==20261227
+    if measured {
+        if start!=0.0 || dt!=0.0 { return 2 }
+    } else if !(std.f64.abs(start)<=1000.0 && dt>=1.0e-15 && dt<=1.0) { return 2 }
     for pos in 5..8u64 { if words.read_at(pos)!=0 { return 2 } }
     let data=Host.alloc(k,40)
     if data==0 { return 4 }
@@ -62,19 +67,30 @@ pub fn multi(header:u64) -> u8 needs { Host,std.Unsafe } {
         let exponent=(rise/decay)*Host.power(power*decay/rise,1.0/power)
         rows.write_at(j+1,scale*Host.exponential(exponent))
     }
-    let mem=Host.alloc(n,32)
+    let mem=Host.alloc(n,if measured { 40u64 } else { 32u64 })
     if mem==0 { return 4 }
     defer { Host.release(mem) }
     let out=std.ffi.MutPtr.from_raw<f64>(mem)
+    let clock=mem+n*32
+    if measured && !transfer(clock,n*8,false) { return 2 }
+    let times=std.ffi.MutPtr.from_raw<f64>(clock)
+    let last=start
     let q:f64=0.0
     let action:f64=0.0
     let previous:f64=0.0
     for i in 0..n {
-        let s=sample(rows,k,start+i.to_f64()*dt)
+        let time=if measured { times.read_at(i) } else { start+i.to_f64()*dt }
+        let step=if measured { time-last } else { dt }
+        if measured {
+            if !(std.f64.abs(time)<=1000.0) { return 2 }
+            if i>0 && !(step>=1.0e-15 && step<=1.0) { return 2 }
+        }
+        last=time
+        let s=sample(rows,k,time)
         let y=s.amperes
         if i>0 {
-            q+=dt*0.5*(previous+y)
-            action+=dt*0.5*(previous*previous+y*y)
+            q+=step*0.5*(previous+y)
+            action+=step*0.5*(previous*previous+y*y)
         }
         previous=y
         out.write_at(4*i,y)
