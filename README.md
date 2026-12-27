@@ -12,22 +12,22 @@ In wallpaper mode, one process shares the rendered frame across connected displa
 
 Brightness rises quickly. Roughly one in four ordinary visible strikes sends a weaker pulse along the same prepared path 4 to 7 ticks after the first peak. Cloud light and keyboard commands follow both pulses. A separate, rarer six-stage event changes the side branches over time. [The clock](src/weather.blood) sets the entire sequence before playback.
 
-[The light model](src/diffuse.blood) measures distance from the new channel, adds four scales of noise and sets the brightness range using shared statistics. In-cloud flashes illuminate the sky without drawing a channel. The [cloud generator](src/clouds.blood) and [ASCII renderer](src/letters.blood) retain the previous edition's drift, layout and palette.
+[The light model](src/diffuse.blood) measures distance from the new channel, adds four scales of noise and sets the brightness range using shared statistics. It spreads cloud light from each occupied patch without assigning a stronger glow to every locally brighter piece of the channel. In-cloud flashes illuminate the sky without drawing a channel. The [cloud generator](src/clouds.blood) and [ASCII renderer](src/letters.blood) retain the previous edition's drift, layout and palette.
 
 ## Size on ARM64 Linux
 
 | Component | Bytes |
 |---|---:|
-| Native instructions in the text section | 32,616 |
+| Native instructions in the text section | 32,596 |
 | Fixed sky calibration | 2,342 |
 | Font masks for 94 characters | 412 |
 | Channel geometry statistics | 107 |
 | Timing, flash intervals and stage boundaries | 940 |
 | Other read-only constants including glow coefficients | 1,853 |
-| Remaining ELF content and alignment | 8,050 |
-| **Executable** | **46,320** |
+| Remaining ELF content and alignment | 8,054 |
+| **Executable** | **46,304** |
 
-The combined read-only data section measures 5,654 bytes. [The build](tools/pack_sky.py) stores fifth differences as variable-length integers, which reconstruct all 4,760 bytes of sky profiles exactly on startup. The single-display generator measured 45,112 bytes. Supporting multiple displays added 1,208 bytes, for a net increase of 488 bytes over the 45,832-byte baseline. The glow model has 79 floating-point coefficients, or 316 bytes before compiler optimization. Some constant values are embedded in instructions. File sizes exclude shared libraries, frame buffers and working memory. The previous executable measured 407,192 bytes. The [original comparison guide](https://github.com/xberenguer/blood-lightning/tree/c5095b4bf580abf08f9872302b66b24ef3958d91#what-gets-lost) describes that version.
+The combined read-only data section measures 5,654 bytes. [The build](tools/pack_sky.py) stores fifth differences as variable-length integers, which reconstruct all 4,760 bytes of sky profiles exactly on startup. The single-display generator measured 45,112 bytes. Supporting multiple displays added 1,208 bytes, and the projected glow change removed 16 bytes for a net increase of 472 bytes over the 45,832-byte baseline. The glow model has 79 floating-point coefficients, or 316 bytes before compiler optimization. Some constant values are embedded in instructions. File sizes exclude shared libraries, frame buffers and working memory. The previous executable measured 407,192 bytes. The [original comparison guide](https://github.com/xberenguer/blood-lightning/tree/c5095b4bf580abf08f9872302b66b24ef3958d91#what-gets-lost) describes that version.
 
 ## Build and check
 

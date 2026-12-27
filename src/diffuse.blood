@@ -31,7 +31,8 @@ priv fn glow_curve(p:std.ffi.MutPtr<f32>,i:u64,d:u64,t:f32) -> f32 needs { std.U
 }
 
 // A channel occupies a 4x4 patch even if it only crosses one corner.
-// Carry an intensity-dependent distance from that patch in both directions.
+// Propagate the same soft edge from every illuminated patch. Local
+// channel brightness is a poor predictor of the projected cloud light.
 priv fn glow_distance(d:std.ffi.MutPtr<f32>,bolt:std.ffi.MutPtr<u8>) needs { std.Unsafe } {
     for y in 0..60u64 {
         for x in 0..128u64 {
@@ -40,7 +41,7 @@ priv fn glow_distance(d:std.ffi.MutPtr<f32>,bolt:std.ffi.MutPtr<u8>) needs { std
                 let i = j*512+x*4
                 for k in 0..4u64 { peak=std.num.max(peak,bolt.read_at(i+k)) }
             }
-            d.write_at(y*128+x,if peak>13 { std.num.max(0.0,13.0-peak.to_f32()*(13.0/170.0)) } else { 2000.0 })
+            d.write_at(y*128+x,if peak>13 { 5.0 } else { 2000.0 })
         }
     }
     for pass in 0..2u64 {
@@ -154,24 +155,24 @@ priv fn glow_field(dst:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,ray:b
             let x=(i.to_f32()-63.5)/64.0
             let z=(slope-height*y)*y-width*x*x
             if ray {
-                // Scattering radii are 155, 44 and 13 map samples.
-                // Temper the tightest lobe after the rank transformation.
+                // Scattering radii are 155, 44 and 15.25 map samples.
+                // Calibrate the near and far lobes for the shared patch offset.
                 let d=n.read_at(j*128+i)
                 let r=d*d
-                z+=GLOW_RAY_SHAPE[3]/(1.0+r/24025.0)+GLOW_RAY_SHAPE[4]/(1.0+r/1936.0)+
-                    0.91*GLOW_RAY_SHAPE[5]/(1.0+r/169.0)
+                z+=1.04*GLOW_RAY_SHAPE[3]/(1.0+r/24025.0)+GLOW_RAY_SHAPE[4]/(1.0+r/1936.0)+
+                    1.10*GLOW_RAY_SHAPE[5]/(1.0+r/232.56)
             }
             p.write_at((j+2)*132+i+2,z)
         }
     }
     // Cubic spline noise sampled independently at four anisotropic scales.
     let ratio=if ray { GLOW_RAY_BAND[0] } else { GLOW_SHEET_BAND[0] }
-    let texture=if ray { 0.65+0.74*glow_rand(mut s) } else { 0.45+1.05*glow_rand(mut s) }
+    let texture=if ray { 0.663+0.755*glow_rand(mut s) } else { 0.45+1.05*glow_rand(mut s) }
     // Knot spacing starts at 8 samples and triples per band. The rank
     // transform boosts fine detail so attenuate it before reconstruction.
     let sy:f32=0.5
     for band in 0..4u64 {
-        let gain=if band==3 { 1.08 } else if ray { 0.51 } else { 0.56 }
+        let gain=if band==3 { 1.08 } else if ray { 0.77 } else { 0.56 }
         let amp=if ray { GLOW_RAY_BAND[band+1] } else { GLOW_SHEET_BAND[band+1] }
         let sx=sy/ratio
         let stride=(128.0*sx).to_u64()+5
