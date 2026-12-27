@@ -63,16 +63,17 @@ priv fn append_charge(t:Tree,i:u64) -> bool needs { Host,std.Unsafe } {
 
 // Seven numbers per directed candidate, with zero length marking a closed site.
 pub fn candidates(t:Tree,i:u64,clouds:std.ffi.MutPtr<f64>,count:u64,
-                   eps:f64,ambient:f64,scratch:std.ffi.MutPtr<f64>) -> bool needs { Host,std.Unsafe } {
+                   eps:f64,ambient:f64,scratch:std.ffi.MutPtr<f64>,basis:Bearing) -> bool needs { Host,std.Unsafe } {
     let out=std.ffi.MutPtr.from_raw<f64>(scratch.raw()+26*3*8)
     for k in 0..26u64 {
         let index=if k<13 { k } else { k+1 }
         let a=(index%3).to_f64()-1.0
         let b=((index/3)%3).to_f64()-1.0
         let c=(index/9).to_f64()-1.0
-        let x=t.sites.read_at(9*i)+a*t.h
-        let y=t.sites.read_at(9*i+1)+b*t.h
-        let z=t.sites.read_at(9*i+2)+c*t.h
+        let plane=a*basis.cosine+c*basis.sine
+        let x=t.sites.read_at(9*i)+(plane*basis.nx-b*basis.ny)*t.h
+        let y=t.sites.read_at(9*i+1)+(plane*basis.ny+b*basis.nx)*t.h
+        let z=t.sites.read_at(9*i+2)+(c*basis.cosine-a*basis.sine)*t.h
         let r=7*(26*i+k)
         let len=if z<t.h { 0.0 } else { t.h*Host.root(a*a+b*b+c*c) }
         t.links.write_at(r,x)
@@ -155,7 +156,7 @@ pub fn grow_tree(t:Tree,clouds:std.ffi.MutPtr<f64>,count:u64,eps:f64,ambient:f64
             t.sites.write_at(9*i+7,-1.0)
             return t.n
         }
-        if !candidates(t,i,clouds,count,eps,ambient,scratch) { return 0 }
+        if !candidates(t,i,clouds,count,eps,ambient,scratch,upright()) { return 0 }
         if !choose_link(t,i,threshold,tape.read_at(i)) { return i+1 }
     }
     0

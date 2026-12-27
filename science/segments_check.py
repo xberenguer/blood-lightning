@@ -14,10 +14,11 @@ def elements(t,sources,radius=1.,ambient=0.):
     phi=analytic((.5*(start+end)).T,sources,ambient)[0]
     return np.c_[start,end,np.full(len(start),radius),phi]
 
-def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None):
+def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis=None):
     xyz=t.xyz
     assert len(np.unique(xyz,axis=0))==len(xyz)
-    ends=(xyz[:,None,:]+DIR[None,:,:]*h).reshape(-1,3)
+    directions=DIR if basis is None else DIR@basis
+    ends=(xyz[:,None,:]+directions[None,:,:]*h).reshape(-1,3)
     centers=np.repeat(xyz,26,axis=0)+ends
     lengths=np.tile(np.linalg.norm(DIR,axis=1)*h,len(xyz))
     bg=analytic(ends.T,sources,0.)[0]
@@ -36,7 +37,7 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None):
             neutral=abs(charges.sum())/max(abs(charges).sum(),1e-11)
             assert rel<1.e-9 and neutral<1.e-10,(i,rel,neutral)
             err.append((rel,neutral))
-            possible&=np.any(centers!=xyz[i]+xyz[t.parent[i]],axis=1)
+            possible&=np.linalg.norm(centers-xyz[i]-xyz[t.parent[i]],axis=1)>.5*h
         else:
             v=t.nodes[0,3];q=np.array([])
             assert t.parent[0]==-1 and t.charges(1).size==0
@@ -44,7 +45,7 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None):
         if i+1==len(xyz) and t.capped:
             assert t.nodes[i,7]==-1
             break
-        possible&=np.any(ends!=xyz[i],axis=1)
+        possible&=np.linalg.norm(ends-xyz[i],axis=1)>.5*h
         n=26*(i+1)
         field=(v-bg[:n]-response[:n,:prev]@(q/K4))/lengths[:n]
         weights=possible[:n]*np.maximum(0,abs(field)-threshold)
@@ -55,7 +56,7 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None):
             assert not weights.any()
             break
         j=np.searchsorted(weights.cumsum(),weights.sum()*tape[i],side='right')
-        assert j//26==t.parent[i+1] and np.array_equal(ends[j],xyz[i+1])
+        assert j//26==t.parent[i+1] and np.linalg.norm(ends[j]-xyz[i+1])<1.e-7
         np.testing.assert_allclose(field[j],t.field[i+1],rtol=1e-9,atol=1e-8)
     return np.max(err,axis=0) if err else [0.,0.]
 

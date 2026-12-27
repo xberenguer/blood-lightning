@@ -38,8 +38,8 @@ pub fn main() -> u8 {
         let eps=values.read_at(1)
         let omega=values.read_at(2)
         let tol=values.read_at(3)
-        if n==0x314d4753u64 || n==0x314b5246u64 {
-            return segment_request(limit,h,eps,omega,tol,clouds,ambient,n==0x314b5246u64)
+        if n==0x314d4753u64 || n==0x314b5246u64 || n==0x324b5246u64 {
+            return segment_request(limit,h,eps,omega,tol,clouds,ambient,n)
         }
         if n==0x31524957u64 { return wire_request(limit,eps,clouds,h,omega,tol,ambient) }
         if n==0x3152444cu64 { return tree_request(limit,h,eps,omega,tol,clouds,ambient) }

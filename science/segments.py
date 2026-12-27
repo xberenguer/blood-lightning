@@ -5,6 +5,7 @@ import numpy as np
 from leader import Tree,request,HEADER,META,EXE
 MODE=int.from_bytes(b'SGM1','little')
 FORKS=int.from_bytes(b'FRK1','little')
+FRAME=int.from_bytes(b'FRK2','little')
 
 @dataclass(frozen=True)
 class SegmentTree(Tree):
@@ -20,10 +21,13 @@ class ForkTree(SegmentTree):
     stats:np.ndarray
     spacing:float
 
-def pack(parts=2,radius=1.,spacing=None,**kwargs):
+def pack(parts=2,radius=1.,spacing=None,rotate=False,**kwargs):
     data=request(scale=radius,**kwargs)
     args=HEADER.unpack_from(data)
     mode=MODE if spacing is None else FORKS
+    if rotate:
+        if spacing is None:raise ValueError('Use spacing=0 to rotate the raw field rule')
+        mode=FRAME
     options=struct.pack('<Q',parts) if spacing is None else struct.pack('<Qd',parts,spacing)
     return HEADER.pack(mode,*args[1:])+options+data[HEADER.size:]
 
@@ -38,7 +42,7 @@ def execute(payload):
     if not 1<=n<=HEADER.unpack_from(payload)[1] or stop!=int(n==HEADER.unpack_from(payload)[1]):
         raise ArithmeticError('Unexpected stop')
     a=np.frombuffer(p.stdout,'<f8',offset=META.size)
-    audit=HEADER.unpack_from(payload)[0]==FORKS
+    audit=HEADER.unpack_from(payload)[0] in (FORKS,FRAME)
     end=n*9+n*(n-1)//2*parts
     if len(a)!=end+6*n*audit or not np.isfinite(a).all():
         raise ArithmeticError('Incorrect segment data')

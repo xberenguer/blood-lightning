@@ -1,0 +1,29 @@
+namespace storm
+
+// One orthonormal frame per discharge, anchored to the external field.
+// Only the lattice directions change. Ground images remain in world space.
+@derive(Copy)
+pub struct Bearing {
+    nx:f64, ny:f64, cosine:f64, sine:f64
+}
+
+pub fn upright() -> Bearing {
+    Bearing { nx:1.0,ny:0.0,cosine:1.0,sine:0.0 }
+}
+
+pub fn from_field(sample:std.ffi.MutPtr<f64>,clouds:std.ffi.MutPtr<f64>,
+                  count:u64) -> Bearing needs { Host,std.Unsafe } {
+    let x=sample.read_at(1)
+    let y=sample.read_at(2)
+    let z=sample.read_at(3)
+    let flat=Host.root(x*x+y*y)
+    let magnitude=Host.root(x*x+y*y+z*z)
+    if flat<=magnitude*1.0e-13 { return upright() }
+    let sign=1.0f64
+    if count>=2 {
+        let dot=0.0f64
+        for j in 0..3u64 { dot+=sample.read_at(1+j)*(clouds.read_at(5+j)-clouds.read_at(j)) }
+        if dot<0.0 { sign= -1.0 }
+    }
+    Bearing { nx:sign*x/flat,ny:sign*y/flat,cosine:sign*z/magnitude,sine:flat/magnitude }
+}

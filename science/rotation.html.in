@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turning the storm · Blood Lightning</title>
+<style>
+:root{color-scheme:dark;--blue:#86ceff;--gold:#ffc27e;--ink:#edf3f7;--muted:#b3bec8;--line:#30373e}
+*{box-sizing:border-box}
+body{font:16px/1.4 system-ui,sans-serif;margin:0 auto;padding:24px 3.5%;max-width:1396px;color:var(--ink);background:#101316;font-variant-numeric:tabular-nums}
+header,.actions,label,.legend,.stat,.axis{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small{letter-spacing:.14em;color:var(--blue);font-size:12px;font-weight:700}
+h1{font-size:clamp(28px,3.2vw,42px);line-height:1.12;margin:6px 0;letter-spacing:-.035em}
+h2{font-size:21px;margin:0 0 4px;letter-spacing:-.018em}
+.actions,label{gap:9px}label{color:var(--muted);font-size:15px}
+select,button{font:inherit;border-radius:8px;background:#23292f;border:1px solid #414952;padding:7px 10px;color:var(--ink);cursor:pointer}
+button{background:var(--blue);color:#11171d;font-weight:650;min-width:78px}button:hover{background:#acdfff}
+p{margin:6px 0 14px;color:var(--muted)}.legend{justify-content:flex-start;gap:24px;margin:14px 0 10px;font-size:14px}
+.legend span:before{content:'';display:inline-block;width:24px;height:3px;vertical-align:middle;margin-right:7px;background:currentColor}
+.base{color:#a1abb5}.old{color:var(--gold)}.new{color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{background:#151a1f;border-radius:13px;border:1px solid var(--line);overflow:hidden}
+.stat{padding:11px 16px}.stat strong{font-size:19px}.stat b{font-weight:500;color:var(--ink);font-size:15px}
+canvas{width:100%;display:block;background:#0c1014;aspect-ratio:600/350}
+.caption{font-size:14px;color:var(--muted);padding:9px 16px}
+section{border-top:1px solid var(--line);margin-top:20px;padding:16px 0 0}
+.row{display:grid;grid-template-columns:112px 1fr 135px;gap:14px;align-items:center;margin:8px 0;font-size:15px}
+.row b{text-align:right;font-size:15px}.strip{display:flex;height:14px;border-radius:4px;overflow:hidden}
+.strip i{flex:1;background:var(--blue)}.strip i.no{background:var(--gold)}
+.axis{font-size:12px;color:var(--muted);margin:0 149px 0 126px}.note{font-size:14px;margin-top:13px}
+@media(max-width:900px){.stat{gap:4px;padding:10px 12px}.legend{gap:12px}.actions{margin-bottom:4px}}
+@media(max-width:680px){.grid{grid-template-columns:1fr}body{font-size:15px;padding:16px 4%}.row{grid-template-columns:1fr auto;gap:3px}.strip{grid-area:2/1/3/3}.axis{margin:0}.actions,label{justify-content:flex-start}.legend{gap:6px 15px}.stat strong{font-size:17px}.caption{font-size:13px}.stat b{font-size:14px}}
+</style>
+<header><div><small>BLOOD LIGHTNING &nbsp; / &nbsp; 3D SIMULATION</small><h1>Turn the storm. Does the bolt follow?</h1></div>
+<div class="actions"><label>Storm<select id="storm"><option value="0">A</option><option value="1">B</option></select></label>
+<label>Rotation<select id="turn"></select></label><button id="play">Play</button></div></header>
+<p>We rotated the electric charges, repeated the same random draws and turned the result back. Each path should cover its own grey outline.</p>
+<div class="legend"><span class="base">Original path at 0°</span><span class="old">Fixed grid</span><span class="new">Grid aligned to the starting field</span></div>
+<div class="grid">
+<article><div class="stat old"><strong>Before · Fixed grid</strong><b id="pass0"></b></div><canvas width="1200" height="700" id="can0" aria-label="Original grid with the unturned reference path"></canvas><div class="caption" id="cap0"></div></article>
+<article><div class="stat new"><strong>After · Field alignment</strong><b id="pass1"></b></div><canvas width="1200" height="700" id="can1" aria-label="Aligned grid with the unturned reference path"></canvas><div class="caption" id="cap1"></div></article>
+</div>
+<p class="note">Each panel shows one of eight random seeds, with a 100 m grid and a 64-point limit. The totals cover both storms, eight seeds and eight rotations. We checked the 3D positions, branches, charge and electric field.</p>
+<section><h2>Can the channel even start?</h2>
+<p>In a separate horizontal field test, the old grid missed <b class="old" id="lost"></b> valid first steps. The new grid missed <b class="new" id="kept"></b>. Both blocked all 540 below the threshold.</p>
+<div id="bars"></div><div class="axis"><span>0°</span><span>22.5°</span><span>45°</span><span>67.5°</span><span>90°</span></div>
+<p class="note">The strips show 180 directions at 100 m spacing, with the starting field 1% above threshold. <b class="old">Orange</b> means blocked. <b class="new">Blue</b> means growth. The totals above combine three grid spacings and four above-threshold field strengths.</p>
+<p class="note">These synthetic tests check symmetry. Each step still has only 26 possible directions. The replay changes orientation, not physical time.</p></section>
+<script>
+const data=__RESULTS__,get=id=>document.getElementById(id)
+const turn=get('turn'),storm=get('storm'),play=get('play')
+data.angles.forEach((angle,k)=>turn.add(new Option(angle+'°',k)))
+turn.value='2'
+for(const [j,v] of data.versions.entries()){
+ get('pass'+j).textContent=v.passed+' of '+v.pairs+' matched'
+ get(j?'kept':'lost').textContent=v.missed+(j?'':' of '+v.high.toLocaleString('en-US'))
+ const row=document.createElement('div');row.className='row'
+ row.innerHTML='<span>'+(j?'Field aligned':'Fixed grid')+'</span><div aria-hidden="true" class="strip">'+v.strip.map(x=>'<i class="'+(x?'no':'')+'"></i>').join('')+'</div><b>'+v.strip.reduce((a,b)=>a+b,0)+' / '+v.strip.length+' blocked</b>'
+ get('bars').append(row)
+}
+function show(){
+ const idx=+turn.value
+ data.versions.forEach((v,j)=>{
+  const tree=v.scenes[+storm.value],now=tree[idx],c=get('can'+j).getContext('2d')
+  c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,600,350)
+  c.lineCap='round';c.lineJoin='round';c.font='13px system-ui';c.fillStyle='#8795a1'
+  const project=([x,y,z])=>[300+(.857*x+.515*y)*.105,189-(z-6000)*.105]
+  for(const z of [5000,5500,6000,6500,7000,7500]){
+   const y=project([0,0,z])[1]
+   c.strokeStyle='#202932';c.lineWidth=1;c.beginPath();c.moveTo(64,y);c.lineTo(585,y);c.stroke()
+   c.fillText((z/1e3).toFixed(1)+' km',10,y+4)
+  }
+  c.fillStyle='#dee6ed';c.font='bold 17px system-ui';c.textAlign='right'
+  c.fillText(data.angles[idx]+'°',578,33);c.textAlign='left'
+  function stroke(t,color,w){
+    c.beginPath()
+    t.parents.forEach((parent,i)=>{
+     if(parent<0)return
+     c.moveTo(...project(t.points[parent]));c.lineTo(...project(t.points[i]))
+    })
+    c.lineWidth=w;c.strokeStyle=color;c.stroke()
+  }
+  stroke(tree[0],'#828d97',5.8)
+  stroke(now,'#0c1014',3.8)
+  stroke(now,j?'#86ceff':'#ffc27e',2.6)
+  c.fillStyle='#fff';c.beginPath();c.arc(300,189,3.4,0,2*Math.PI);c.fill()
+  c.fillStyle='#9faebb';c.fillRect(509,324,52.5,1.5);c.font='12px system-ui';c.fillText('500 m',518,316)
+  get('cap'+j).textContent='Largest shift at the same growth step  ·  '+(now.offset<1e-6?(idx?'under 0.001 mm':'0 m'):(now.offset/1000).toFixed(2)+' km')
+ })
+}
+let timer
+function stop(){clearInterval(timer);timer=null;play.textContent='Play'}
+for(const el of [turn,storm])el.onchange=()=>{stop();show()}
+play.onclick=()=>{if(timer)return stop();play.textContent='Pause';timer=setInterval(()=>{turn.selectedIndex=(turn.selectedIndex+1)%data.angles.length;show()},1350)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});show()
+</script></html>

@@ -14,10 +14,11 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks and synthetic channel studies offline. To reproduce the four channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py` and `python -B forks_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. To reproduce the five channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py`, `python -B forks_report.py` and `python -B rotation_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Turning the storm.html | rotation-links.csv, rotation-summary.csv, framed-links.csv, framed-summary.csv, rotation-trees.csv | First-step eligibility and whole-tree rotation tests |
 | Branching by distance.html | forks-runs.csv, forks-summary.csv, forks-score.csv | Fork rates, height and positive charge across 768 runs and three orientations of the shifted storm |
 | Charge and branches.html | wire.csv, segment-study.csv, wire-frozen.csv | Exact tapered body, electrical resolution on identical branches and growth across grid sizes |
 | Growing a leader.html | leader-verify.csv, leader-sensitivity.csv, leader-radius.csv | Charge conservation, branch selection, resolution and charge representation |
@@ -26,6 +27,25 @@ The first command runs the analytical checks and synthetic channel studies offli
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## Does turning the charge regions change the discharge?
+
+[First-step protocol](ROTATION.md) · [Follow-up protocol](FRAME.md) · [Blood basis](src/frame.blood) · [Full-tree tests](frame_check.py)
+
+We rotated the prescribed charge regions around a vertical line through a seed at 6 km. Above a flat ground plane, a rotation should carry the electric field along with it. On a fixed grid the strongest available direction can be 22.5° away from a horizontal field. Near the growth threshold that can prevent every first step.
+
+The new FRK2 option `segments.grow(spacing=1000.,rotate=True)` orients the 26 allowed directions once using the external field at the seed. The charge sources and the ground plane stay in world coordinates. Exactly vertical and vanishing fields retain the original axes. The original FRK1 protocol is unchanged.
+
+| Diagnostic | FRK1 fixed grid | FRK2 aligned grid |
+| --- | ---: | ---: |
+| Above-threshold cases missed despite a valid path | 394 / 2,160 | 0 / 2,160 |
+| Below-threshold cases blocked | 540 / 540 | 540 / 540 |
+| Constant growth decision under rotation | 9 / 15 groups | 15 / 15 groups |
+| Whole-tree agreement after rotating back | 0 / 128 | 128 / 128 |
+
+The horizontal first-step sweep informed the change. In separate oblique tests, two source configurations × eight random sequences × eight nonzero rotations each were compared to their own 0° runs. The same draws had to reproduce parent links, stopping, positions, signed fields and charge history. Maximum FRK2 displacement was below 6 × 10⁻¹³ m, maximum relative charge error below 1.1 × 10⁻¹⁵ and maximum signed-field difference below 1.1 × 10⁻⁹ V/m. These are floating-point comparisons within the model. A separate dense solution checked the decisions in one oblique tree. The plots show seed 13410. The match counts use all seeds and unrounded 3D data.
+
+The experiment establishes symmetry for the tested inputs. The imposed starting point, threshold, point limit, field sources and 26 directions still constrain the result. The lattice cannot follow subsequent bends in the local field. The vertical limit has no preferred azimuth. The earlier resolution results below describe FRK1. We have yet to establish resolution independence for FRK2 or compare its predictions with real lightning.
 
 ## What changed when we varied side branching with distance?
 

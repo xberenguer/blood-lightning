@@ -30,6 +30,8 @@ def check():
     run("forks_check.py")
     run("forks_study.py")
     run("forks_score.py")
+    run("rotation.py")
+    run("frame_check.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()
