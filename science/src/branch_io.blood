@@ -1,0 +1,45 @@
+namespace storm
+
+// LDR1 body contains N cloud descriptions, xyz of the seed, n-1 draw quantiles.
+// Response has two u64s (node count and stop code), 9 columns per node,
+// then the triangular array of physical charges at every step.
+pub fn tree_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
+                    count:u64,ambient:f64) -> u8 needs { Host,std.Unsafe } {
+    if count==0 || count>64 || n<2 || n>256 { return 2 }
+    if !(h>=1.0 && h<=1000.0 && eps>=1.0e-14 && eps<=1.0) { return 2 }
+    if !(threshold>=0.0 && threshold<=1.0e10 && radius>=0.01 && radius<0.5) { return 2 }
+    let words=5*count+3+n-1
+    let size=words+9*n+n*n+3*n+26*n*7+26*7+n*(n+1)/2
+    let base=Host.alloc(size,8)
+    if base==0 { return 4 }
+    defer { Host.release(base) }
+    if !transfer(base,8*words,false) { return 2 }
+    let clouds=std.ffi.MutPtr.from_raw<f64>(base)
+    let tape=std.ffi.MutPtr.from_raw<f64>(base+8*(5*count+3))
+    for j in 0..(n-1) {
+        let r=tape.read_at(j)
+        if !(r>=0.0 && r<1.0) { return 2 }
+    }
+    let sites=std.ffi.MutPtr.from_raw<f64>(base+8*words)
+    for k in 0..3u64 {
+        let pos=clouds.read_at(5*count+k)
+        if !(std.f64.abs(pos)<=1.0e6) || (k==2 && pos<h) { return 2 }
+        sites.write_at(k,pos)
+    }
+    let factor=std.ffi.MutPtr.from_raw<f64>(sites.raw()+9*n*8)
+    let w=std.ffi.MutPtr.from_raw<f64>(factor.raw()+n*n*8)
+    let u=std.ffi.MutPtr.from_raw<f64>(w.raw()+n*8)
+    let q=std.ffi.MutPtr.from_raw<f64>(u.raw()+n*8)
+    let links=std.ffi.MutPtr.from_raw<f64>(q.raw()+n*8)
+    let scratch=std.ffi.MutPtr.from_raw<f64>(links.raw()+26*n*7*8)
+    let history=std.ffi.MutPtr.from_raw<f64>(scratch.raw()+26*7*8)
+    let tree=Tree { n,h,scale:radius,sites,factor,w,u,q,links }
+    let used=grow_tree(tree,clouds,count,eps,ambient,threshold,tape,scratch,history)
+    if used==0 { return 2 }
+    let meta=std.ffi.MutPtr.from_raw<u64>(base)
+    meta.write_at(0,used)
+    meta.write_at(1,if used<n { 0u64 } else { 1u64 })
+    if !transfer(base,16,true) || !transfer(sites.raw(),used*9*8,true) { return 5 }
+    if !transfer(history.raw(),used*(used+1)*4,true) { return 5 }
+    0
+}

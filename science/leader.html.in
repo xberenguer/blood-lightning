@@ -1,0 +1,112 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Lightning · How a channel grows</title>
+<style>
+*{box-sizing:border-box}body{background:#101418;color:#ecf3f9;font:16px/1.44 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0;color-scheme:dark}
+main{max-width:1400px;padding:24px 3.5vw;margin:auto}header,nav,.controls,.stats,footer,.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+header{letter-spacing:1.1px;font-size:13px;color:#b7c6d4;font-weight:650}b,a,.blue{color:#8aceff}.gold{color:#ffcc80}h1{font-size:clamp(27px,3vw,40px);letter-spacing:-.045em;margin:14px 0 7px;line-height:1.1}h2{font-size:20px;letter-spacing:-.02em;margin:0 0 7px}
+p{margin:0 0 12px;color:#b7c4d0}nav{padding:3px 0 14px}button,select{background:#202d38;border-radius:7px;border:1px solid #495f71;padding:6px 12px;color:white;cursor:pointer;font:inherit;font-size:15px}
+article{display:grid;grid-template-columns:1fr 1fr;gap:18px}figure{margin:0;min-width:0}canvas,img{display:block;width:100%;aspect-ratio:20/13;border-radius:10px;background:#070d14}canvas{touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+figcaption{margin:7px 0;color:white;font-weight:600;font-size:16px}small,output,footer{font-size:14px;color:#adbdcc;font-weight:400}.controls{padding:8px 0 12px;gap:10px}.controls button:first-child{min-width:85px}
+input{accent-color:#8aceff;min-width:65px;flex:1}output{min-width:108px}.stats{justify-content:start;gap:30px;background:#19232c;padding:13px 17px;border-radius:8px}.stats strong{display:block;font-size:21px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:28px;border-top:1px solid #374550;padding:20px 0 2px;margin-top:18px}
+table{border-collapse:collapse;width:100%;text-align:right;line-height:1.6}
+th,td{padding:5px 7px;border-bottom:1px solid #2d3944}th:first-child,td:first-child{text-align:left}th{color:#9fb6c9;font-size:14px}tr.on{background:#1c3447}footer{margin-top:12px;border-top:1px solid #34424d;padding-top:12px}
+.bar{display:grid;grid-template-columns:54px 1fr 78px;align-items:center;gap:10px;margin:10px 0;font-size:15px}
+.bar div{background:#1d2b38;border-radius:3px}.bar i{display:block;border-radius:3px;background:#8aceff;height:11px}
+@media(max-width:860px){article,section{grid-template-columns:1fr}main{padding:16px}.stats{gap:16px}nav{justify-content:start}table{font-size:14px}th,td{padding:4px 2px}.controls{gap:5px}select{max-width:95%}output{min-width:86px;font-size:13px}.controls button{padding:6px 9px}}
+</style>
+<main>
+<header><b>BLOOD LIGHTNING &nbsp; / &nbsp; ELECTRIC FIELDS</b><div>3D MODEL &nbsp; · &nbsp; SYNTHETIC STORM</div></header>
+<h1>Where will the next branch grow?</h1>
+<p>Start 6 km above ground between two charged regions. Every new segment redistributes charge and changes where the next one can form.</p>
+<nav><label>Experiment &nbsp;<select id="mode"><option value="pair">100 m grid</option><option value="fine">50 m grid</option><option value="coarse">200 m grid</option><option value="shift">Move upper charge 1 km east</option><option value="weak">Double the threshold</option><option value="small">Smaller numerical radius</option><option value="large">Larger numerical radius</option></select></label><small id="condition"></small></nav>
+<article>
+<figure><canvas id="space" width="1200" height="780" aria-label="Three-dimensional electrical tree, rotate by dragging or arrow keys" tabindex="0"></canvas>
+<figcaption class="row">Growing channel <small>Drag to rotate · <span class="gold">positive</span> / <span class="blue">negative</span> charge</small></figcaption>
+<div class="controls"><button id="play">Replay</button><input id="index" type="range" min="0" value="0" aria-label="Segment count"><output id="step"></output><button id="reset">Reset</button></div>
+</figure>
+<figure><img id="display" alt="Projection of the final simulated channel through the Blood wallpaper renderer">
+<figcaption class="row">Final projection <small>Same tree · fixed view</small></figcaption><small>Blood draws each segment over the same sky. Brightness, width and glow are illustrative. This image stays at the final step.</small></figure>
+</article>
+<div class="stats"><div><strong class="gold" id="pos"></strong><small>Channel charge (+)</small></div><div><strong class="blue" id="neg"></strong><small>Channel charge (−)</small></div><div><strong id="last"></strong><small>Last link field</small></div><div><strong id="extent"></strong><small>Vertical span</small></div><div><strong id="branches"></strong><small>Forks</small></div><div><strong id="state"></strong><small>Growth status</small></div></div>
+<section>
+<div><h2>Change the grid and radius</h2><p>Median results from 16 paired runs per spacing. Each radius is 35% of the grid spacing. All branches count toward total length.</p>
+<table><thead><tr><th>Grid</th><th>Length</th><th>Height span</th><th>Forks</th><th>Positive</th></tr></thead><tbody></tbody></table>
+<small>All 48 hit the step limit. These are simulated dimensions. None of these runs stopped on its own.</small></div>
+<div><h2>What drives the model</h2><p>Blood keeps the channel at one voltage and its net charge at zero. At each point it checks the electric field toward open neighbors in 26 directions. A stronger field above the threshold gives a link a higher chance of growing.</p>
+<p id="description"></p><small>This is a replay of calculated steps. Playback speed is arbitrary. The simulation assumes cloud charges and a starting point. It excludes heating, evolving weather, current flow and ground attachment.</small></div>
+</section>
+<section><div><h2>Hold the radius steady</h2>
+<p>Median vertical span after 10 km of growth across all branches. Each grid has 16 new runs with the same 20 m numerical radius.</p>CONTROLS_HERE</div>
+<div><h2>Can we trust the height yet?</h2>
+<p>The 200 m grid produced a taller channel than the 50 m grid in all 16 pairs. The difference ranged from 350 m to 1,250 m. The spacing still changes what the model predicts.</p>
+<small>The numerical radius controls how a point’s own charge affects its voltage. It is a computational choice. The channel’s physical thickness is unknown. The 10 km test ends at the first whole link that reaches or exceeds that distance.</small></div></section>
+<footer>Blood · 112 initial runs + 96 controls · seed 12710 shown · 16 seeds per setting <a href="https://doi.org/10.1029/2006JD007621">Growth rule adapted from Riousset et al. (2007)</a></footer>
+</main>
+<script>
+const runs=RUNS_HERE,$=id=>document.getElementById(id),C=$('space'),ctx=C.getContext('2d'),rad=Math.PI/180
+const names=['fine','pair','coarse'],gold='#ffcc80',blue='#78c7ff'
+let r,i=0,angle=23,elev=9,timer=0
+function line(a,b,c,w){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke()}
+function circle(a,n,c){ctx.beginPath();ctx.arc(a[0],a[1],n,0,Math.PI*2);ctx.fillStyle=c;ctx.fill()}
+function text(a,x,y,col='#adc2d5',size=13){ctx.font=size+'px system-ui';ctx.fillStyle=col;ctx.fillText(a,x,y)}
+function paint(){
+ const ca=Math.cos(angle*rad),sa=Math.sin(angle*rad),ce=Math.cos(elev*rad),se=Math.sin(elev*rad)
+ const xy=([x,y,z])=>[300+.072*(x*ca+y*sa),195-.072*((z-6000)*ce+(-x*sa+y*ca)*se)]
+ ctx.setTransform(2,0,0,2,0,0);ctx.fillStyle='#080e15';ctx.fillRect(0,0,600,390)
+ for(const [x,y,z,_,q] of r.source){
+    const [a,b]=xy([x,y,z]),g=ctx.createRadialGradient(a,b,0,a,b,119)
+    g.addColorStop(0,q>0?'#ecb86238':'#589dd736');g.addColorStop(1,'#0b141b00')
+    circle([a,b],119,g);text((q>0?'+':'−')+'24 C',a+9,b+4,q>0?gold:blue,13)
+    circle([a,b],3,q>0?gold:blue)
+ }
+ for(let z=4;z<=8;z++){const a=xy([0,0,z*1000])[1];line([60,a],[554,a],'#718ea728',.85);text(z+' km',13,a+4)}
+ for(let a=-2000;a<=2000;a+=500){
+    line(xy([-2000,a,4000]),xy([2000,a,4000]),'#6f88a524',.8)
+    line(xy([a,-2000,4000]),xy([a,2000,4000]),'#6f88a524',.8)
+ }
+ text('HEIGHT',12,20,'#94abbd',11);text('Angle '+Math.round(angle)+'°',485,20)
+ const off=i*(i+1)/2,charges=r.charge.slice(off,off+i+1)
+ const size=Math.max(.00001,...charges.map(Math.abs)),pts=r.pts.slice(0,i+1).map(xy),degree=pts.map(()=>0)
+ const depths=r.pts.slice(0,i+1).map(([x,y,z])=>(-x*sa+y*ca)*ce-(z-6000)*se)
+ const order=Array.from({length:i},(_,k)=>k+1).sort((j,k)=>depths[k]-depths[j])
+ ctx.lineCap='round'
+ for(const j of order){
+    const p=r.parent[j];degree[p]++;degree[j]++
+    const v=charges[j],color=v>0?gold:blue,w=Math.sqrt(Math.abs(v)/size)
+    line(pts[p],pts[j],color+'32',4+w*4);line(pts[p],pts[j],color,1.2+1.7*w)
+    circle(pts[j],1+2*w,color)
+ }
+ if(i){line(pts[r.parent[i]],pts[i],'#ffffff',2);circle(pts[i],3.6,'white')}
+ circle(pts[0],3,'white');line([485,363],[557,363],'#adc2d5',1.6);text('1 km',502,382)
+ text('White marks the start and newest link',13,376,'#adc2d5',12)
+ const z=r.pts.slice(0,i+1).map(p=>p[2])
+ $('last').textContent=i?(r.field[i]/1000).toFixed(1)+' kV/m':'—'
+ $('pos').textContent='+'+charges.reduce((a,v)=>a+Math.max(0,v),0).toFixed(3)+' C'
+ $('neg').textContent='−'+(-charges.reduce((a,v)=>a+Math.min(0,v),0)).toFixed(3)+' C'
+ $('extent').textContent=((Math.max(...z)-Math.min(...z))/1000).toFixed(2)+' km'
+ $('branches').textContent=degree.filter(x=>x>=3).length
+ $('step').textContent=i+' / '+(r.pts.length-1)+' links'
+ $('state').textContent=r.choices[i]<0?'Step limit':r.choices[i]===0?'No eligible link':r.choices[i]+' choices'
+ $('index').value=i
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent=i===r.pts.length-1?'Replay':'Play'}
+function load(){
+ r=runs[$('mode').value];i=r.pts.length-1;stop();angle=23;elev=9
+ $('display').src=r.photo;$('index').max=i;$('index').disabled=!i;$('play').disabled=!i
+ $('condition').textContent='Grid '+r.step+' m   ·   Numerical radius '+r.radius.toFixed(1)+' m   ·   Threshold '+r.threshold+' kV/m'
+ $('description').textContent=!i?'No direction clears the threshold. The model keeps its seed point and adds no links.':r.stops+' of 16 runs reached the imposed step limit. The last frame shows where computation ended. The channel could still grow.'
+ document.querySelector('tbody').innerHTML=names.map(k=>{let a=runs[k];return '<tr class="'+(r===a?'on':'')+'"><td>'+a.step+' m</td><td>'+(a.length/1000).toFixed(2)+' km</td><td>'+(a.span/1000).toFixed(3)+' km</td><td>'+a.forks+'</td><td>'+a.total.toFixed(2)+' C</td></tr>'}).join('')
+ paint()
+}
+$('play').onclick=()=>{if(timer){stop();return}if(i===r.pts.length-1)i=0;paint()
+ $('play').textContent='Pause';timer=setInterval(()=>{i++;paint();if(i===r.pts.length-1)stop()},Math.max(35,6700/(r.pts.length-1)))}
+$('mode').onchange=load;$('index').oninput=()=>{i=+$('index').value;stop();paint()}
+$('reset').onclick=()=>{angle=23;elev=9;i=0;stop();paint()}
+let held
+C.onpointerdown=e=>{held=[e.clientX,e.clientY,angle,elev];C.setPointerCapture(e.pointerId)}
+C.onpointermove=e=>{if(!held)return;angle=(held[2]+(e.clientX-held[0])*.55+3600)%360;elev=Math.max(-48,Math.min(48,held[3]+(e.clientY-held[1])*.35));paint()}
+C.onlostpointercapture=()=>held=null
+C.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){angle+=e.key==='ArrowLeft'?-10:10;paint();e.preventDefault()}}
+load()
+</script></html>

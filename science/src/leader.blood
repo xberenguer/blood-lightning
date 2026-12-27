@@ -1,0 +1,158 @@
+namespace storm
+
+// One entry per node, stored in insertion order. All physical values in SI.
+// scale is the numerical self radius divided by h. q is in volts until export.
+pub struct Tree {
+    n:u64, h:f64, scale:f64,
+    sites:std.ffi.MutPtr<f64>, factor:std.ffi.MutPtr<f64>,
+    w:std.ffi.MutPtr<f64>, u:std.ffi.MutPtr<f64>, q:std.ffi.MutPtr<f64>,
+    links:std.ffi.MutPtr<f64>
+}
+
+priv fn influence(t:Tree,x:f64,y:f64,z:f64,j:u64) -> f64 needs { Host,std.Unsafe } {
+    let dx=x-t.sites.read_at(j*9)
+    let dy=y-t.sites.read_at(j*9+1)
+    let v=t.sites.read_at(j*9+2)
+    let s=dx*dx+dy*dy
+    let d2=s+(z-v)*(z-v)
+    if d2<t.h*t.h*0.25 { return 0.0 }
+    t.h/Host.root(d2)-t.h/Host.root(s+(z+v)*(z+v))
+}
+
+// Append a Cholesky row and the matching entries of L^-1 1 and L^-1 phi.
+priv fn append_charge(t:Tree,i:u64) -> bool needs { Host,std.Unsafe } {
+    let x=t.sites.read_at(i*9)
+    let y=t.sites.read_at(i*9+1)
+    let z=t.sites.read_at(i*9+2)
+    let diagonal=1.0/t.scale-t.h/(2.0*z)
+    let index=i*t.n
+    let w=1.0f64
+    let u=t.sites.read_at(i*9+3)
+    for j in 0..i {
+        let v=influence(t,x,y,z,j)
+        if !(v>0.0) { return false }
+        for k in 0..j { v-=t.factor.read_at(index+k)*t.factor.read_at(j*t.n+k) }
+        v/=t.factor.read_at(j*t.n+j)
+        t.factor.write_at(index+j,v)
+        diagonal-=v*v
+        w-=v*t.w.read_at(j)
+        u-=v*t.u.read_at(j)
+    }
+    if !(diagonal>1.0e-12) { return false }
+    let d=Host.root(diagonal)
+    t.factor.write_at(index+i,d)
+    t.w.write_at(i,w/d)
+    t.u.write_at(i,u/d)
+    let dot=0.0f64
+    let norm=0.0f64
+    for j in 0..(i+1) {
+        let a=t.w.read_at(j)
+        dot+=a*t.u.read_at(j)
+        norm+=a*a
+    }
+    let voltage=if i==0 { t.sites.read_at(3) } else { dot/norm }
+    t.sites.write_at(i*9+6,voltage)
+    for k in 0..(i+1) {
+        let j=i-k
+        let v=voltage*t.w.read_at(j)-t.u.read_at(j)
+        for m in (j+1)..(i+1) { v-=t.factor.read_at(m*t.n+j)*t.q.read_at(m) }
+        t.q.write_at(j,if i==0 { 0.0 } else { v/t.factor.read_at(j*t.n+j) })
+    }
+    true
+}
+
+// Seven numbers per directed candidate, with zero length marking a closed site.
+priv fn candidates(t:Tree,i:u64,clouds:std.ffi.MutPtr<f64>,count:u64,
+                   eps:f64,ambient:f64,scratch:std.ffi.MutPtr<f64>) -> bool needs { Host,std.Unsafe } {
+    let out=std.ffi.MutPtr.from_raw<f64>(scratch.raw()+26*3*8)
+    for k in 0..26u64 {
+        let index=if k<13 { k } else { k+1 }
+        let a=(index%3).to_f64()-1.0
+        let b=((index/3)%3).to_f64()-1.0
+        let c=(index/9).to_f64()-1.0
+        let x=t.sites.read_at(9*i)+a*t.h
+        let y=t.sites.read_at(9*i+1)+b*t.h
+        let z=t.sites.read_at(9*i+2)+c*t.h
+        let r=7*(26*i+k)
+        let len=if z<t.h { 0.0 } else { t.h*Host.root(a*a+b*b+c*c) }
+        t.links.write_at(r,x)
+        t.links.write_at(r+1,y)
+        t.links.write_at(r+2,z)
+        t.links.write_at(r+3,len)
+        scratch.write_at(3*k,x)
+        scratch.write_at(3*k+1,y)
+        scratch.write_at(3*k+2,std.num.max(z,0.0))
+    }
+    if !sample_regions(clouds,count,scratch,26,out,eps,ambient) { return false }
+    for k in 0..26u64 { t.links.write_at(7*(26*i+k)+4,out.read_at(k*4)) }
+    true
+}
+
+priv fn choose_link(t:Tree,i:u64,threshold:f64,quantile:f64) -> bool needs { Host,std.Unsafe } {
+    let voltage=t.sites.read_at(i*9+6)
+    let sum=0.0f64
+    let choices=0u64
+    let last=0u64
+    for j in 0..(26*(i+1)) {
+        let r=7*j
+        let len=t.links.read_at(r+3)
+        if len==0.0 { continue }
+        let x=t.links.read_at(r)
+        let y=t.links.read_at(r+1)
+        let z=t.links.read_at(r+2)
+        let drop=voltage-t.links.read_at(r+4)
+        let occupied=for m in 0..(i+1) {
+            let v=influence(t,x,y,z,m)
+            if v==0.0 { break true }
+            drop-=v*t.q.read_at(m)
+        } else { false }
+        if occupied {
+            t.links.write_at(r+3,0.0)
+            continue
+        }
+        let field=drop/len
+        let weight=std.num.max(0.0,std.f64.abs(field)-threshold)
+        t.links.write_at(r+5,field)
+        t.links.write_at(r+6,weight)
+        if weight>0.0 { sum+=weight; choices+=1; last=j }
+    }
+    t.sites.write_at(9*i+7,choices.to_f64())
+    t.sites.write_at(9*i+8,sum)
+    if choices==0 { return false }
+    let target=quantile*sum
+    let prefix=0.0f64
+    for j in 0..(last+1) {
+        let r=7*j
+        if t.links.read_at(r+3)==0.0 { continue }
+        prefix+=t.links.read_at(r+6)
+        if prefix>target || j==last {
+            let next=9*(i+1)
+            for k in 0..3u64 { t.sites.write_at(next+k,t.links.read_at(r+k)) }
+            t.sites.write_at(next+3,t.links.read_at(r+4))
+            t.sites.write_at(next+4,(j/26).to_f64())
+            t.sites.write_at(next+5,t.links.read_at(r+5))
+            return true
+        }
+    }
+    false
+}
+
+pub fn grow_tree(t:Tree,clouds:std.ffi.MutPtr<f64>,count:u64,eps:f64,ambient:f64,
+                 threshold:f64,tape:std.ffi.MutPtr<f64>,scratch:std.ffi.MutPtr<f64>,
+                 history:std.ffi.MutPtr<f64>) -> u64 needs { Host,std.Unsafe } {
+    let factor=12.566370614359172*eps*t.h
+    if !sample_regions(clouds,count,t.sites,1,scratch,eps,ambient) { return 0 }
+    t.sites.write_at(3,scratch.read_at(0))
+    t.sites.write_at(4,-1.0)
+    for i in 0..t.n {
+        if !append_charge(t,i) { return 0 }
+        for j in 0..(i+1) { history.write_at((i*(i+1))/2+j,t.q.read_at(j)*factor) }
+        if i+1==t.n {
+            t.sites.write_at(9*i+7,-1.0)
+            return t.n
+        }
+        if !candidates(t,i,clouds,count,eps,ambient,scratch) { return 0 }
+        if !choose_link(t,i,threshold,tape.read_at(i)) { return i+1 }
+    }
+    0
+}

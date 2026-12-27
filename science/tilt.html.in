@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Lightning · Upward paths</title>
+<style>
+*{box-sizing:border-box}body{background:#101418;color:#edf3f9;font:17px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0}main{max-width:1100px;margin:auto;padding:28px 44px}a,b{color:#8aceff}header{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;letter-spacing:1px;color:#bccbda;font-size:14px}h1{letter-spacing:-.045em;font-size:clamp(28px,3.2vw,38px);margin:8px 0 2px}h2{font-size:21px;letter-spacing:-.02em;margin:0 0 1px}p,small{color:#bbcad7;margin:0 0 10px}
+section{margin-top:19px;border-top:1px solid #36424c;padding-top:14px}
+.row{display:grid;grid-template-columns:142px 1fr 95px;gap:17px;align-items:center}
+.row>:last-child{text-align:right}.track{position:relative;border-bottom:1px solid #33404b;border-right:1px solid #324150;background:linear-gradient(90deg,#324150 1px,transparent 1px);background-size:calc(100% / 7) 100%}
+.top{color:#a3b4c6;font-size:14px}.axis{display:flex;justify-content:space-between;margin:0 -10px}.axis label{width:20px;text-align:center}
+i{position:absolute;transform:translateX(-50%);width:11px;height:11px;border-radius:100%;background:currentColor}.gold{color:#ffca80}.ice{color:#88cdff}.sea{color:#7ce2ce}
+footer{background:#19232c;padding:16px 18px;border-radius:8px;margin-top:22px;color:#dee8f1}footer p{font-size:15px;margin:8px 0 0}
+@media(max-width:700px){main{padding:16px}.row{grid-template-columns:82px 1fr 48px;font-size:14px;gap:10px}.top{font-size:11px}.axis label:nth-child(even){visibility:hidden}i{width:6px;height:8px}.row small{font-size:11px}p{font-size:15px}.row span{white-space:nowrap}}
+</style>
+<main><header><b>BLOOD LIGHTNING &nbsp; / &nbsp; 3D CHANNELS</b><span>RADIO DATA &amp; SIMULATION</span></header>
+<h1>How steeply does the channel climb?</h1>
+<p>Each dot represents one upward path. A vertical path has a tilt of 0°. Larger angles mean more sideways travel.</p>
+CHART_HERE
+<footer>Blood produces more tilted individual segments in this comparison. The overall directions are closer when the charged regions sit directly above one another. Moving the upper region 1 km east shifts the whole path sideways.
+<p>The six recorded paths come from <a href="https://doi.org/10.1002/2016GL069267">Lyu et al. (2016), Table 1</a>. Each simulated group uses the same 16 seeds and a 256-point limit. We sample the rising path every 265 m after it climbs 500 m. The radio pulses occur at irregular distances. This is an exploratory comparison with different sampling methods.</p></footer></main></html>

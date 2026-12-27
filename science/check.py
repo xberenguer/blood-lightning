@@ -19,6 +19,10 @@ def check():
     run("verify.py")
     run("clouds.py")
     run("points.py")
+    run("leader_check.py")
+    run("leader_study.py")
+    run("radius_check.py")
+    run("tilt_check.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()

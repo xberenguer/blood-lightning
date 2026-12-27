@@ -1,6 +1,6 @@
 # Blood Lightning · scientific measurements
 
-Two small Blood programs model separate quantities. One computes the static electric field of prescribed charge regions. The other evaluates an imposed current pulse. Python handles calibration, parameter fitting, independent analytical checks, comparisons and offline reports. Neither executable is loaded by the wallpaper. There is no coupled simulation of the cloud, channel growth and current yet.
+Blood computes the electric field of prescribed charge regions and grows a 3D conducting channel in that field. A second Blood program evaluates an imposed current pulse independently. Python handles inputs, random draws for replay, fitting, numerical cross-checks and offline reports. The wallpaper runs a separate compact generator. Cloud charge evolution, channel growth, current and light production have yet to be coupled through physical time.
 
 **First results.** The field calculation converges to the analytical answers. The chosen storm model loses to interpolation in every withheld band. The single current pulse fades too quickly. These results do not support forecasting, aircraft or protection design, hazard estimation or certification.
 
@@ -14,14 +14,38 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks offline. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. For the two channel reports also run `python -B leader_render.py`, `python -B leader_report.py` and `python -B tilt_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Growing a leader.html | leader-verify.csv, leader-sensitivity.csv, leader-radius.csv | Charge conservation, branch selection, resolution and charge representation |
+| Upward paths.html | leader-tilt.csv | Inclination in synthetic storms and six radio-mapped flashes |
 | Flight 41.html | predictions.csv, sources.csv, flight41.csv, bands.csv, pairs.csv, magnitudes.csv, strength.csv | Vertical field, total and horizontal strength, sensitivity and a label-hidden diagnostic |
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## Growing a channel in a prescribed field
+
+[Growth assumptions and protocol](LEADER.md) · [Blood solver](src/leader.blood) · [independent verification](leader_check.py) · [radius control](RADIUS.md) · [tilt comparison](TILT.md)
+
+Starting at 6 km between two static charge regions, the solver redistributes charge so connected nodes have the same potential while retaining zero net charge. At each iteration only neighboring locations above threshold compete to grow. The random draw favors stronger fields. Each new point changes subsequent choices. The field rule draws on [Riousset et al. 2007](https://doi.org/10.1029/2006JD007621). The boundary solver, prescribed charge geometry and numerical representation differ.
+
+The independent dense solve reproduced all 190 choices in two 96-node tests plus the blocked root case. Worst relative charge difference was 1.71 × 10⁻¹⁵ or less. The largest net charge defect relative to total absolute charge was below 2.24 × 10⁻¹⁶. This checks the equations as implemented. It cannot establish agreement with a storm. The replay shows the first specified seed, 12710, in seven conditions. The right image uses the wallpaper drawing routines at a fixed view and exposure. Charge colors, glow, width and playback speed are illustrative.
+
+**112 runs, 16 per condition.** Doubling the threshold from 80 to 160 kV/m blocked every first link. All 96 other runs reached their computation limit. The table gives medians for three of the seven conditions, with the numerical radius set to 35% of grid spacing. The length sums all segments in the tree.
+
+| Spacing | Nodes | Total length | Vertical span | Forks | Positive charge |
+|---|---:|---:|---:|---:|---:|
+| 50 m | 192 | 13.21 km | 1.525 km | 52.5 | 1.65 C |
+| 100 m | 96 | 13.22 km | 2.250 km | 27 | 3.95 C |
+| 200 m | 48 | 12.82 km | 3.100 km | 12 | 7.34 C |
+
+**96 additional controls.** Each run reached 10 km of total length and still had eligible links. With the numerical radius held at 20 m the median spans were 1.40, 1.75 and 2.20 km at 50, 100 and 200 m. Coarse minus fine differences were positive in 16/16 pairs under each rule. With a fixed radius they ranged from 0.35 to 1.25 km, median 0.85 km. With radius proportional to spacing they ranged from 1.00 to 1.75 km, median 1.375 km. The model is sensitive to both the charge representation and the growth grid. Heights and branching are unreliable.
+
+**32 new paths, examined at two lengths.** [Lyu et al. 2016, Table 1](https://doi.org/10.1002/2016GL069267) report six upward leaders with a median overall tilt of 14° and a median of the individual paths’ mean segment inclinations of 30°. At 256 nodes the corresponding sampled values were 19.4° and 43.7° for the vertically aligned sources and 32.2° and 43.2° after shifting the upper region 1 km east. All 16 runs in each group qualified at a 265 m sampling distance. At 96 nodes only 6 and 3 did. In the aligned case changing sampling distance from 200 to 350 m moved median segment tilt from 46.5° to 37.5° with 16 and 14 qualifying runs respectively. Pulse locations are irregular, and actual cloud charges are unknown. This is an exploratory discrepancy, unsuitable as an accuracy score.
+
+Next separate direction selection and branch formation from the numerical spacing. Require stability under refinement before interpreting differences with respect to physical length. Compare radio observables at a common resolution. Preserve the independent balloon tests.
 
 ## Electric field
 

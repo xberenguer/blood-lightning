@@ -1,0 +1,17 @@
+// Diagnostics only. Insert into the production bolt module in a temporary tree.
+// The observed shape is a projection of the scientific solution. Width,
+// radiance, exposure, character masks and cloud texture are for display only.
+pub fn project_leader(a:ArtData,samples:std.ffi.MutPtr<f32>,n:u64) needs { Sys,std.Unsafe } {
+    let line=std.ffi.MutPtr.from_raw<Knot>(Sys.alloc(2*std.mem.size_of<Knot>()))
+    defer { Sys.free(line.raw()) }
+    let _=Sys.clear(a.bolt.raw(),0,CELLS)
+    for i in 0..n {
+        for j in 0..2u64 {
+            let k=4*i+2*j
+            line.write_at(j,Knot { x:samples.read_at(k), y:samples.read_at(k+1), amp:0.85, r:1.15 })
+        }
+        trace_path(a.bolt,line,1,1.0)
+    }
+    let _=expose(a.bolt,12710)
+    illuminate(a.glow,a.bolt,12710,225)
+}
