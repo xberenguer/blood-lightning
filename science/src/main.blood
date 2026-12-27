@@ -39,6 +39,10 @@ pub fn main() -> u8 {
         let eps=values.read_at(1)
         let omega=values.read_at(2)
         let tol=values.read_at(3)
+        if n==0x31504143u64 {
+            if eps!=0.0 || omega!=0.0 || tol!=0.0 || ambient!=0.0 { return 2 }
+            return capacitance_request(clouds,limit,h)
+        }
         if n==0x314d4753u64 || n==0x314b5246u64 || n==0x324b5246u64 || n==0x334b5246u64 || n==0x344b5246u64 || n==0x354b5246u64 {
             return segment_request(limit,h,eps,omega,tol,clouds,ambient,n)
         }

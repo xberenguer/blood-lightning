@@ -1,0 +1,153 @@
+namespace storm
+
+// CAP1. Constant Maxwell capacitance, piecewise constant external voltages
+// and link conductances. No implicit return path through a grounded plane.
+priv fn cap_factor(a:std.ffi.MutPtr<f64>,n:u64) -> bool needs { Host,std.Unsafe } {
+    for i in 0..n {
+        for j in 0..(i+1) {
+            let x=a.read_at(i*n+j)
+            for k in 0..j { x-=a.read_at(i*n+k)*a.read_at(j*n+k) }
+            if i==j {
+                if !(x>1.0e-12*a.read_at(i*n+i)) { return false }
+                a.write_at(i*n+j,Host.root(x))
+            } else { a.write_at(i*n+j,x/a.read_at(j*n+j)) }
+        }
+    }
+    true
+}
+
+priv fn cap_solve(a:std.ffi.MutPtr<f64>,v:std.ffi.MutPtr<f64>,n:u64) needs { std.Unsafe } {
+    for i in 0..n {
+        let x=v.read_at(i)
+        for j in 0..i { x-=a.read_at(i*n+j)*v.read_at(j) }
+        v.write_at(i,x/a.read_at(i*n+i))
+    }
+    for k in 0..n {
+        let i=n-k-1
+        let x=v.read_at(i)
+        for j in (i+1)..n { x-=a.read_at(j*n+i)*v.read_at(j) }
+        v.write_at(i,x/a.read_at(i*n+i))
+    }
+}
+
+// One row stores q, terminal potential, stage potential, reduced energy,
+// drive work, Joule loss and integration loss. All quantities are SI.
+pub fn capacitance_request(n:u64,steps:u64,theta:f64) -> u8 needs { Host,std.Unsafe } {
+    if n<2 || n>32 || steps<1 || steps>16384 || !(theta==0.5 || theta==1.0) { return 2 }
+    let edges=n*(n-1)/2
+    let width=1+n+edges
+    let count=n*n+2*n+steps*width
+    let stride=3*n+4
+    let words=stride*steps
+    if count>1048576 || words>524288 { return 2 }
+    let base=Host.alloc(count+words+2*n*n+n,8)
+    if base==0 { return 4 }
+    defer { Host.release(base) }
+    if !transfer(base,count*8,false) { return 2 }
+    let c=std.ffi.MutPtr.from_raw<f64>(base)
+    let q=std.ffi.MutPtr.from_raw<f64>(base+8*n*n)
+    let prev=std.ffi.MutPtr.from_raw<f64>(q.raw()+8*n)
+    let rows=prev.raw()+8*n
+    let history=base+8*count
+    let fixed=std.ffi.MutPtr.from_raw<f64>(history+8*words)
+    let m=std.ffi.MutPtr.from_raw<f64>(fixed.raw()+8*n*n)
+    let last=std.ffi.MutPtr.from_raw<f64>(m.raw()+8*n*n)
+    for i in 0..n {
+        if !(std.f64.abs(q.read_at(i))<=1.0e4 && std.f64.abs(prev.read_at(i))<=1.0e12) { return 2 }
+        let sum=0.0f64
+        for j in 0..n {
+            let x=c.read_at(i*n+j)
+            if i==j {
+                if !(x>=1.0e-18 && x<=1.0) { return 2 }
+            } else if !(x<=0.0 && x==c.read_at(j*n+i)) { return 2 }
+            sum+=x
+            fixed.write_at(i*n+j,x)
+        }
+        if !(sum>0.0) { return 2 }
+        last.write_at(i,q.read_at(i))
+    }
+    if !cap_factor(fixed,n) { return 2 }
+    cap_solve(fixed,last,n)
+    for t in 0..steps {
+        let row=std.ffi.MutPtr.from_raw<f64>(rows+8*t*width)
+        let dt=row.read_at(0)
+        if !(dt>=1.0e-15 && dt<=1.0) { return 2 }
+        let b=std.ffi.MutPtr.from_raw<f64>(row.raw()+8)
+        let g=std.ffi.MutPtr.from_raw<f64>(b.raw()+8*n)
+        let out=std.ffi.MutPtr.from_raw<f64>(history+8*t*stride)
+        let u=std.ffi.MutPtr.from_raw<f64>(out.raw()+8*n)
+        let v=std.ffi.MutPtr.from_raw<f64>(u.raw()+8*n)
+        let offset=b.read_at(0)
+        let work=0.0f64
+        for i in 0..n {
+            if !(std.f64.abs(b.read_at(i))<=1.0e12) { return 2 }
+            let x=q.read_at(i)
+            work+=x*(b.read_at(i)-prev.read_at(i))
+            out.write_at(i,x)
+            // Solve (C + theta dt L) v = q + C (b - offset).
+            for j in 0..n {
+                let a=c.read_at(i*n+j)
+                m.write_at(i*n+j,a)
+                x+=a*(b.read_at(j)-offset)
+            }
+            v.write_at(i,x)
+        }
+        let edge=0u64
+        for i in 0..n {
+            for j in (i+1)..n {
+                let w=g.read_at(edge)
+                if !(w>=0.0 && w<=1.0e6) { return 2 }
+                let d=theta*dt*w
+                m.write_at(i*n+i,m.read_at(i*n+i)+d)
+                m.write_at(j*n+j,m.read_at(j*n+j)+d)
+                m.write_at(j*n+i,m.read_at(j*n+i)-d)
+                edge+=1
+            }
+        }
+        if !cap_factor(m,n) { return 2 }
+        cap_solve(m,v,n)
+        // Equal and opposite transfers leave isolated charges bit-exact.
+        let heat=0.0f64
+        edge=0
+        for i in 0..n {
+            for j in (i+1)..n {
+                let drop=v.read_at(i)-v.read_at(j)
+                let flow=dt*g.read_at(edge)*drop
+                if flow!=0.0 {
+                    out.write_at(i,out.read_at(i)-flow)
+                    out.write_at(j,out.read_at(j)+flow)
+                }
+                heat+=drop*flow
+                edge+=1
+            }
+            u.write_at(i,out.read_at(i))
+        }
+        cap_solve(fixed,u,n)
+        let energy=0.0f64
+        let damping=0.0f64
+        for i in 0..n {
+            let val=out.read_at(i)
+            let x=u.read_at(i)
+            let start=last.read_at(i)
+            let predicted=start+theta*(x-start)+(b.read_at(i)-offset)
+            let scale=1.0+std.f64.abs(start)+std.f64.abs(x)+std.f64.abs(b.read_at(i)-offset)
+            if !(std.f64.abs(v.read_at(i)-predicted)<=1.0e-8*scale) { return 2 }
+            energy+=val*(0.5*x+b.read_at(i))
+            damping+=(theta-0.5)*(val-q.read_at(i))*(x-start)
+            last.write_at(i,x)
+            u.write_at(i,x+b.read_at(i))
+            v.write_at(i,v.read_at(i)+offset)
+        }
+        out.write_at(3*n,energy)
+        out.write_at(3*n+1,work)
+        out.write_at(3*n+2,heat)
+        out.write_at(3*n+3,damping)
+        for j in 0..stride {
+            if !(std.f64.abs(out.read_at(j))<=1.0e80) { return 2 }
+        }
+        q=out
+        prev=b
+    }
+    if !transfer(history,8*words,true) { return 5 }
+    0
+}

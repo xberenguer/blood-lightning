@@ -6,6 +6,8 @@ Blood computes the electric field of prescribed charge regions and grows a 3D co
 
 [Electrical relaxation](FLOW.md) now tracks charge, voltage and current over time on a fixed tree, with an interactive intact and broken fork comparison. This experiment runs separately from the growth model.
 
+[Charge retained at a break](CAPACITANCE.md) describes CAP1, a separate fixed-surface calculation in Blood. Link conductance and neutral potential can change at each interval. After opening a contact an isolated piece retains its own charge, while its voltage can still respond to the rest of the network. The tests include a stiff case where a large time step produces the wrong sign.
+
 ## Reproduce the results
 
 Use Blood 0.0.22, Python 3.11 or newer with NumPy, and FFmpeg for the camera. Run in this directory on little-endian Linux. Set BLOOD to the compiler path if needed. The checks compile the two programs in private temporary directories and write files to the ignored out/ folder.
