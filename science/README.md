@@ -1,0 +1,73 @@
+# Blood Lightning · scientific measurements
+
+Two small Blood programs model separate quantities. One computes the static electric field of prescribed charge regions. The other evaluates an imposed current pulse. Python handles calibration, parameter fitting, independent analytical checks, comparisons and offline reports. Neither executable is loaded by the wallpaper. There is no coupled simulation of the cloud, channel growth and current yet.
+
+**First results.** The field calculation converges to the analytical answers. The chosen storm model loses to interpolation in every withheld band. The single current pulse fades too quickly. These results do not support forecasting, aircraft or protection design, hazard estimation or certification.
+
+## Reproduce the results
+
+Use Blood 0.0.22, Python 3.11 or newer with NumPy, and FFmpeg for the camera. Run in this directory on little-endian Linux. Set BLOOD to the compiler path if needed. The checks compile the two programs in private temporary directories and write files to the ignored out/ folder.
+
+```sh
+python -B check.py
+python -B fetch.py out/records
+python -B check.py out/records/TELEX_raw.zip --santis out/records
+```
+
+The first command runs the analytical checks offline. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+
+| Report in out/ | Inputs and scores | What was compared |
+|---|---|---|
+| Flight 41.html | predictions.csv, sources.csv, flight41.csv, bands.csv, pairs.csv, magnitudes.csv, strength.csv | Vertical field, total and horizontal strength, sensitivity and a label-hidden diagnostic |
+| Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
+| Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
+| Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## Electric field
+
+[Protocol](PROTOCOL.md) · [Blood solver](src/field.blood) · [charge density](src/cloud.blood) · [analytic checks](verify.py) · [flight model](telex.py)
+
+The solver uses −∇²φ = ρ/ε and **E** = −∇φ. Nodes use a cubic mesh with second-order finite differences, red-black successive over-relaxation, fixed potentials on all six faces and a direct check of the remaining charge imbalance after each four sweeps or at the limit. Iteration has no physical time. The [vacuum permittivity](https://physics.nist.gov/cgi-bin/cuu/Value?ep0) approximates a homogeneous atmosphere. In the charge model each sphere of radius R contains a density 105Q/(32πR³) × (1 − r²/R²)² inside and zero outside. A reflected charge of opposite sign below the plane sets the exact grounded boundary conditions for this idealization. The [continuous comparison](clouds.py) uses enclosed charge to evaluate the field independently of the grid.
+
+All 12 tests of four exact problems at three grid sizes passed. The uniform and quadratic references have relative RMS errors below 1e−7. On the 65³ grid with 125 m spacing, the sine test gave 0.113% relative field error and the external point charge plus image gave 0.0346%. The final refinement orders for field were 2.25 and 2.19. Face values, flux balance, symmetry, superposition, signs, repeatability, invalid inputs and exhaustion are checked independently. In a separate two-sphere example, ground-field error at 97³ nodes was 0.261% with the correct boundaries and 29.38% with side walls and top forced to zero. Both discrete solutions converged. These figures only quantify numerical accuracy for known inputs.
+
+### Flight 41 · 29 June 2004
+
+The merged balloon profile has 2,298 rows. Removing 876 invalid locations and then 232 altitudes outside 1–10 km leaves 1,190. The split fixes 453 fit readings, 264 buffer readings and 473 hidden readings across nine 400 m bands. Fit nine unknown charges in a stationary vertical stack and a vertical background by least squares, using only training Ez. Prediction uses the recorded balloon position. The assumed ground altitude is 400 m. Horizontal distances use a local spherical projection. The [protocol](PROTOCOL.md) gives dimensions and exclusions.
+
+| Vertical field estimate | RMS error (kV/m) | Mean absolute error (kV/m) | Correct sign |
+|---|---:|---:|---:|
+| Zero | 35.26 | 22.65 | 0.0% |
+| Straight-line interpolation | 11.00 | 6.69 | 88.2% |
+| Blood, 400 m grid | 27.57 | 18.09 | 66.2% |
+| Blood, 200 m grid | 26.78 | 17.63 | 63.0% |
+| Same charges, continuous solution | 26.67 | 17.50 | 63.2% |
+
+The 200 m model differs from the continuous solution by 0.657 kV/m RMS at the test positions. That difference includes the grid and sampling interpolation. It is not an additive part of the 26.78 kV/m RMS error. Within 5.3–5.7 km altitude the balloon averaged −134.5 kV/m and Blood estimated −42.2 kV/m. Those 18 readings account for 46.2% of the model's squared error. Omitting one band at a time without refitting gives 20.02–29.78 kV/m for Blood and 6.98–12.15 for interpolation. This sensitivity range is not a confidence interval.
+
+[Secondary diagnostics](diagnose.py) kept the solution fixed. The total field magnitude had 30.80 kV/m RMS error and the horizontal magnitude had 23.76 kV/m. Interpolating measured magnitudes gave 10.90 and 5.36 kV/m, respectively, with access to additional training components. Horizontal measurements are sensitive to instrument swing. An [exploratory rule](DISCRIMINATION.md) found the instrument trace in six of nine label-hidden pairs against Blood, and the same number against interpolation. These comparisons share a single trajectory. They cannot establish indistinguishability, a general error rate or a unique charge configuration. Altitude interpolation uses data from both sides of each gap.
+
+## Tower current and camera · 24 July 2021
+
+[Protocol](CURRENT.md) · [Blood pulse](pulse/src/main.blood) · [decoder and fit](current.py) · [camera measurements](camera.py)
+
+The raw minimum of the selected 45 ms window on the lower PEM channel is −12.152 kA. Its time anchors the test. The first model is a squared exponential rise multiplied by exponential decay plus a constant. It uses 220 training averages at 0.5 µs spacing through 30 µs after the peak. The next 400 averages are hidden. Its fitted rise parameter reached the imposed 80 µs upper limit. The 39.8 µs decay time and other coefficients describe this constrained fit only. The error on training averages was 0.330 kA.
+
+| Hidden 200 µs | RMS error (kA) | Mean absolute error (kA) | Charge (C) | Integral of squared current (A²s) |
+|---|---:|---:|---:|---:|
+| Tower | — | — | −1.380 | 10,181 |
+| Blood single pulse | 4.344 | 4.106 | −0.558 | 3,157 |
+| Pre-pulse level | 7.135 | 6.898 | 0 | 0 |
+| Last 5 µs average | 3.896 | 3.443 | −2.068 | 21,390 |
+| Single exponential, last 20 µs | 1.919 | 1.797 | −1.022 | 6,265 |
+
+Charge and squared current use the same pre-pulse offset and only the hidden time interval. The first model underestimated charge magnitude by 59.5% and the integral of squared current by 69.0%. That integral is not energy in joules. The reference is a measured current in one tower, affected by sensors, noise and structure. The test conditions on the main peak and does not predict when lightning strikes.
+
+The MP4 contains 1,890 frames at a playback rate of 30 fps. The burned-in timestamps span 171,426 µs across 1,889 intervals, averaging 90.75 µs per frame. The timestamp clock differs from the recorded event UTC and the inferred interval does not exactly match the nominal rates in the paper. Treat these observations as a separate camera sequence. Do not synchronize the current and video by aligning their maxima. No measured light-to-current law is inferred.
+
+Frame 407 maximized the positive sum of 8-bit luma changes from frame zero over the upper 478 rows. The later local minimum (417) and rebound (422) were chosen after inspection. Their signals were 6.28% and 20.14% of the peak. All 1,212 pixels brighter than the initial level by over 48 code units in frame 422 were within the 4,362 such pixels at peak. Intersection divided by union was 27.79%. The four chosen thresholds gave 19.81–27.79%. Exposure, image clipping, apparent reflected copies and compression make this a description of the recorded frames. No statement about current or channel diameter follows.
+
+## Data and licensing
+
+- Michael Stock, Eric Bruning, Kristin Calhoun, Edward Mansell, Vanna Chmielewski, Jacquelyn Ringhausen, Sean Waugh and Stephanie Weiss. [Balloon-borne Electric Field Meter](https://doi.org/10.5281/zenodo.17048214), 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). TELEX flight 41 merged CSV, filtered and split into altitude bands. [Instrument and tilt analysis](https://doi.org/10.1175/JTECH-D-25-0015.1).
+- Toma Oregel-Chaumont, Antonio Šunjerga, Jérôme Kasparian, Marcos Rubinstein and Farhad Rachidi. [Mt. Säntis upward positive flash](https://doi.org/10.5281/zenodo.14035777). The excerpts, camera frames and adaptations in these reports retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changes include unit conversion, clipping time windows, averages, descriptive statistics, plotted comparisons and slower playback. [Published analysis](https://doi.org/10.1029/2024JD042754).

@@ -1,0 +1,82 @@
+namespace storm
+
+pub extern service Host {
+    fn root(x:f64) -> f64 = "sqrt"
+    fn alloc(count:u64,size:u64) -> u64 = "calloc"
+    fn release(addr:u64) = "free"
+    fn input(fd:i32,p:u64,n:u64) -> i64 = "read"
+    fn output(fd:i32,p:u64,n:u64) -> i64 = "write"
+}
+
+priv fn transfer(p:u64,n:u64,send:bool) -> bool needs { Host } {
+    let pos=0u64
+    while pos<n {
+        let k=if send { Host.output(1,p+pos,n-pos) } else { Host.input(0,p+pos,n-pos) }
+        if k<=0 { return false }
+        pos+=k.to_u64()
+    }
+    true
+}
+
+priv fn bounded(v:f64, lo:f64, hi:f64) -> bool { v>=lo && v<=hi }
+
+pub fn main() -> u8 {
+    provide { Host,std.Unsafe } {
+        let header=Host.alloc(8,8)
+        if header==0 { return 4 }
+        defer { Host.release(header) }
+        if !transfer(header,64,false) { return 2 }
+        let integers=std.ffi.MutPtr.from_raw<u64>(header)
+        let values=std.ffi.MutPtr.from_raw<f64>(header+16)
+        let n=integers.read_at(0)
+        let limit=integers.read_at(1)
+        let clouds=integers.read_at(6)
+        let ambient=values.read_at(5)
+        if clouds>64 { return 2 }
+        let h=values.read_at(0)
+        let eps=values.read_at(1)
+        let omega=values.read_at(2)
+        let tol=values.read_at(3)
+        if n<3 || n>129 || limit<1 || limit>100000 { return 2 }
+        if !bounded(h,0.001,100000.0) || !bounded(eps,0.00000000000001,1.0) { return 2 }
+        if !(omega>0.0 && omega<2.0 && tol>0.0 && tol<=1.0) { return 2 }
+        let count=n*n*n
+        let bytes=count*8
+        let mem=Host.alloc(count,24)
+        if mem==0 { return 4 }
+        defer { Host.release(mem) }
+        let g=Grid { n,h,epsilon:eps,rho:std.ffi.MutPtr.from_raw<f64>(mem),
+                     phi:std.ffi.MutPtr.from_raw<f64>(mem+bytes) }
+        let out=std.ffi.MutPtr.from_raw<f64>(mem+2*bytes)
+        if clouds==0 {
+            if ambient!=0.0 || !transfer(mem,2*bytes,false) { return 2 }
+        } else {
+            // Use the eventual output scratch before taking derivatives.
+            if clouds*5>count || !transfer(out.raw(),clouds*40,false) { return 2 }
+            if !prescribe(g,out,clouds,ambient) { return 2 }
+        }
+        for i in 0..count {
+            let charge=g.rho.read_at(i)
+            let voltage=g.phi.read_at(i)
+            if !bounded(charge,-1.0,1.0) || !bounded(voltage,-1.0e15,1.0e15) { return 2 }
+            if clouds==0 {
+                let x=i%n
+                let y=(i/n)%n
+                let z=i/(n*n)
+                let face=x==0 || y==0 || z==0 || x==n-1 || y==n-1 || z==n-1
+                if (face && charge!=0.0) || (!face && voltage!=0.0) { return 2 }
+            }
+        }
+        let result=solve(g,omega,tol,limit)
+        integers.write_at(0,result.steps)
+        values.write_at(0,result.residual)
+        if !transfer(header,8,true) || !transfer(header+16,8,true) { return 5 }
+        if !result.converged { return 3 }
+        if !transfer(g.phi.raw(),bytes,true) { return 5 }
+        for step in [1u64,n,n*n] {
+            component(g,out,step)
+            if !transfer(out.raw(),bytes,true) { return 5 }
+        }
+        0
+    }
+}

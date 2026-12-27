@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Lightning · Säntis tower pulse</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--blue:#81caff;--muted:#b6c6d7;--gold:#efbc72;--rule:#33414f}
+body{background:#0e1217;color:#f4f8ff;margin:0;font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1248px;padding:26px 36px;margin:auto}
+header,.tools,.controls,.metrics,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-size:14px;letter-spacing:.08em;font-weight:640;border-bottom:1px solid var(--rule);padding-bottom:12px}
+header span,a,.blue{color:var(--blue)}
+h1{font-size:clamp(29px,3.9vw,47px);letter-spacing:-.038em;line-height:1.12;margin:20px 0 8px}
+p{margin:0 0 20px;color:var(--muted)}
+figure{background:#151c24;border:1px solid #263240;margin:0 0 20px;border-radius:16px;padding:20px 25px 18px}
+.legend{justify-content:start;gap:20px;font-size:16px;font-weight:535}
+.legend span:before{content:"";display:inline-block;vertical-align:middle;width:21px;border-top:3px solid;margin-right:7px}
+.legend .gold:before{border-top-style:dashed}
+.gold{color:var(--gold)}
+select,button{font:inherit;font-size:15px;background:#1c2733;border:1px solid #405063;border-radius:7px;padding:7px 12px}
+button{cursor:pointer;background:#193c57;color:#ace0ff;border-color:#437399;min-width:103px}
+label,summary{font-size:15px;color:var(--muted)}
+svg{width:100%;display:block;overflow:visible;touch-action:pan-y}
+svg text{fill:var(--muted);font:14px system-ui,sans-serif}
+svg path,svg polyline{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.metrics{border-top:1px solid var(--rule);margin-top:14px;padding-top:13px}
+.metrics>div{flex:1;min-width:150px}
+.metrics b{font-size:clamp(25px,2.8vw,34px);font-weight:570;line-height:1.28;display:block;letter-spacing:-.03em}
+.metrics small{font-size:15px;color:var(--muted)}
+#seek{accent-color:var(--blue);flex:1;min-width:90px}
+#time{min-width:84px;text-align:right;font-weight:550}
+#read{font-size:15px;color:var(--muted);margin:9px 0 2px;min-height:22px}
+h2{font-size:20px;letter-spacing:-.02em;margin:0 0 8px}
+summary{cursor:pointer;margin-bottom:12px;color:var(--blue)}
+footer{color:#a5b5c5;font-size:13px;border-top:1px solid var(--rule);padding-top:12px}
+a{text-underline-offset:3px}
+@media(max-width:740px){main{padding:16px 12px}header{font-size:11px}figure{padding:14px 10px}.legend{gap:10px;font-size:14px}.metrics>div{min-width:125px}.metrics small{font-size:13px}button{min-width:71px;padding:6px}.controls{gap:4px}.tools{gap:8px}svg text{font-size:12px}#read{min-height:40px;font-size:13px}}
+</style>
+<main>
+<header>BLOOD LIGHTNING <span>SÄNTIS TOWER &nbsp; / &nbsp; 24 JUL 2021</span></header>
+<h1>The real current lasted longer</h1>
+<p>One upward flash, slowed down. Blood saw the pulse through 30 microseconds after the peak. The shaded region shows the next 200 microseconds, kept out of the fit.</p>
+<figure>
+<div class="tools">
+<div class="legend"><span>Tower</span><span class="blue">Blood</span><span class="gold" id="other">Exponential</span></div>
+<label>Compare with &nbsp;<select id="method"><option value="5">Exponential decay</option><option value="4">Last 5 µs average</option><option value="3">Pre-pulse level</option></select></label>
+</div>
+<svg role="img" aria-label="Measured and estimated current over 310 microseconds. The blue model fades too quickly after the training interval." id="plot"></svg>
+<div class="controls"><button id="toggle">↻ Replay</button><input aria-label="Time relative to the peak" id="seek" type="range" min="0" max="619" value="619"><span id="time"></span></div>
+<div id="read"></div>
+<div class="metrics">
+<div><small>Blood error</small><b class="blue" id="e1"></b></div>
+<div><small id="otherlabel">Exponential error</small><b class="gold" id="e2"></b></div>
+<div><small>Measured charge</small><b id="actual"></b></div>
+<div><small>Blood charge</small><b class="blue" id="model"></b></div>
+</div>
+</figure>
+<h2>Blood missed 60% of the charge in the hidden interval</h2>
+<p>Its current fell toward zero while the tower still carried thousands of amperes. The error rose from 0.33 kA during fitting to 4.34 kA on the hidden interval. A simple exponential fitted to the last 20 µs of available data did better. This test used one known peak. It cannot tell us when a strike will happen.</p>
+<details><summary>How the recording and scores work</summary>
+<p>The lower PEM sensor recorded 50 million samples per second. Time zero is the most negative raw sample in the selected window, −12.15 kA. Each plotted value averages 25 readings over 0.5 µs. A single smooth pulse was fitted to 220 averages. There are 400 further averages in the test interval. Negative current follows the sensor sign convention.</p>
+<p>The four scores cover the entire hidden interval, even during playback. Errors are root mean square differences in kiloamperes. Charge is the signed integral of current above the pre-pulse level in coulombs. The replay stretches time for reading. It traces the measured signal and fitted functions, with no simulated optical flash.</p></details>
+<footer>Recorded by the Säntis Lightning Research Facility. Oregel-Chaumont, Šunjerga, Kasparian, Rubinstein &amp; Rachidi, <a href="https://doi.org/10.5281/zenodo.14035777">data</a> and <a href="https://doi.org/10.1029/2024JD042754">study</a>. Calibrated excerpt, averages, model comparison and replay under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer>
+</main>
+<script>
+const rows=OBSERVATIONS,q=id=>document.getElementById(id),svg=q('plot'),names={3:'Pre-pulse',4:'Last 5 µs',5:'Exponential'}
+let comparator=5,pos=619,handle=0,px,py,topY,bottomY
+const signed=x=>x.toFixed(2).replace('-','−'), colors=['','#f9fbff','#81caff','#efbc72','#efbc72','#efbc72']
+function draw(){
+ const w=svg.clientWidth,h=w<670?274:322,L=w<670?33:53,R=w-12,T=49,B=h-48
+ topY=T;bottomY=B
+ px=t=>L+(R-L)*(t+80)/310
+ py=a=>T+(B-T)*(1-a)/14
+ svg.setAttribute('viewBox','0 0 '+w+' '+h)
+ let data='<defs><clipPath id="clip"><rect id="reveal" x="'+(L-2)+'" y="0" height="'+h+'" width="0"/></clipPath></defs>'
+ data+='<rect x="'+px(30)+'" y="'+T+'" width="'+(R-px(30))+'" height="'+(B-T)+'" fill="#203349"/>'
+ const label=(x,y,v,anchor="middle",color="#b6c6d7")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" style="fill:'+color+'">'+v+'</text>'
+ const line=(x,y,u,v,c,d='')=>'<path stroke="'+c+'" d="M'+x+' '+y+'L'+u+' '+v+'" '+d+'/>'
+ data+=label(0,17,'Current (kA)','start')+label(px(-25),39,'Fit')+label(px(130),39,w<700?'Hidden':'Hidden from the fit','middle','#a8d6ff')
+ for(let n=0;n>=-12;n-=3){
+  data+=line(L,py(n),R,py(n),n?'#38495b':'#62788d')+label(L-8,py(n)+4,String(n).replace('-','−'),'end')
+ }
+ for(const x of (w<600?[-80,0,30,130,230]:[-80,-40,0,30,80,130,180,230]))data+=label(px(x),B+19,String(x).replace('-','−'))
+ data+=label((L+R)/2,h-3,'Time from the peak (µs)')
+ data+=line(px(30),T,px(30),B,'#7b9fbe','stroke-dasharray="3,4"')
+ data+='<g clip-path="url(#clip)">'
+ for(let j of [comparator,2,1]){
+  let pts=rows.filter((r,i)=>r[j]!=null&&(j<=2||i>=220)).map(r=>px(r[0])+','+py(r[j])).join(' ')
+  data+='<polyline stroke="'+colors[j]+'" stroke-width="'+(j===2?3:2.25)+'" stroke-dasharray="'+(j>2?'7,5':'none')+'" points="'+pts+'"/>'
+ }
+ svg.innerHTML=data+'</g><g id="cursor"></g>'
+ const hidden=rows.slice(220),err=j=>Math.sqrt(hidden.reduce((s,r)=>s+(r[j]-r[1])**2,0)/400).toFixed(2)+' kA',charge=j=>signed(hidden.reduce((s,r)=>s+(r[j]-r[3])*.0005,0))+' C'
+ q('e1').textContent=err(2);q('e2').textContent=err(comparator)
+ q('actual').textContent=charge(1);q('model').textContent=charge(2)
+ q('other').textContent=names[comparator];q('otherlabel').textContent=names[comparator]+' error'
+ show(pos)
+}
+function show(i){
+ pos=Math.min(619,Math.max(0,i));const row=rows[pos],x=px(row[0])
+ q('reveal').setAttribute('width',x-px(-80)+3)
+ q('cursor').innerHTML='<path d="M'+x+' '+topY+'V'+bottomY+'" stroke="#91a4ba" stroke-dasharray="2,3"/>'+[1,2,comparator].filter(j=>j<=2||pos>=220).map(j=>'<circle cx="'+x+'" cy="'+py(row[j])+'" r="4" stroke="#0e1217" fill="'+colors[j]+'"/>').join('')
+ q('read').textContent='Tower '+signed(row[1])+' kA    ·    Blood '+signed(row[2])+' kA    ·    '+(pos<220?'Fit interval':names[comparator]+' '+signed(row[comparator])+' kA')
+ q('time').textContent=signed(row[0])+' µs'
+ q('seek').value=pos
+}
+function stop(){cancelAnimationFrame(handle);handle=0;q('toggle').textContent=pos===619?'↻ Replay':'▶ Play'}
+q('toggle').onclick=()=>{
+ if(handle){stop();return}
+ if(pos===619)show(0)
+ const start=performance.now()-pos*12
+ function tick(now){show(Math.floor((now-start)/12));if(pos<619)handle=requestAnimationFrame(tick);else stop()}
+ handle=requestAnimationFrame(tick);q('toggle').textContent='Ⅱ Pause'
+}
+q('method').onchange=e=>{comparator=Number(e.target.value);draw()}
+q('seek').oninput=e=>{stop();show(Number(e.target.value));stop()}
+svg.onpointerdown=e=>{stop();show(Math.round(620*(e.clientX-svg.getBoundingClientRect().left-px(-80))/(px(230)-px(-80))));stop()}
+window.onresize=draw;draw()
+</script></html>

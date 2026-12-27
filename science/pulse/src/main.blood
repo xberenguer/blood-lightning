@@ -1,0 +1,56 @@
+namespace wave
+
+pub extern service Host {
+    fn minus_one(x:f64) -> f64 = "expm1"
+    fn exponential(x:f64) -> f64 = "exp"
+    fn alloc(count:u64,size:u64) -> u64 = "calloc"
+    fn release(addr:u64) = "free"
+    fn input(fd:i32,p:u64,n:u64) -> i64 = "read"
+    fn output(fd:i32,p:u64,n:u64) -> i64 = "write"
+}
+
+// Seconds and amperes. An imposed source waveform, with no propagation model.
+@derive(Copy)
+pub struct Pulse { start:f64, rise:f64, decay:f64, scale:f64, base:f64 }
+
+pub fn current(p:Pulse, t:f64) -> f64 needs { Host } {
+    let s=t-p.start
+    if s<=0.0 { return p.base }
+    let a=Host.minus_one(-s/p.rise)
+    p.base+p.scale*a*a*Host.exponential(-s/p.decay)
+}
+
+priv fn transfer(p:u64,n:u64,send:bool) -> bool needs { Host } {
+    let pos=0u64
+    while pos<n {
+        let k=if send { Host.output(1,p+pos,n-pos) } else { Host.input(0,p+pos,n-pos) }
+        if k<=0 { return false }
+        pos+=k.to_u64()
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { Host,std.Unsafe } {
+        let header=Host.alloc(8,8)
+        if header==0 { return 4 }
+        defer { Host.release(header) }
+        if !transfer(header,64,false) { return 2 }
+        let n=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
+        if n<1 || n>1000000 { return 2 }
+        let a=std.ffi.MutPtr.from_raw<f64>(header+8)
+        let t=a.read_at(0)
+        let dt=a.read_at(1)
+        let p=Pulse { start:a.read_at(2),rise:a.read_at(3),decay:a.read_at(4),scale:a.read_at(5),base:a.read_at(6) }
+        if !(dt>0.0 && dt<=1.0 && std.f64.abs(t)<=1000.0 && std.f64.abs(p.start)<=1000.0) { return 2 }
+        if !(p.rise>0.0 && p.decay>0.0 && p.rise<=1000.0 && p.decay<=1000.0) { return 2 }
+        if !(std.f64.abs(p.scale)<=1.0e10 && std.f64.abs(p.base)<=1.0e10) { return 2 }
+        let mem=Host.alloc(n,8)
+        if mem==0 { return 4 }
+        defer { Host.release(mem) }
+        let out=std.ffi.MutPtr.from_raw<f64>(mem)
+        for i in 0..n { out.write_at(i,current(p,t+i.to_f64()*dt)) }
+        if !transfer(mem,n*8,true) { return 5 }
+        0
+    }
+}

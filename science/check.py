@@ -1,0 +1,39 @@
+"""End-to-end checks. Supply the original archive for the instrument comparison."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+def check():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", nargs="?", type=Path, help="local TELEX_raw.zip from Zenodo 17048214")
+    parser.add_argument("--santis",type=Path,help="directory of the verified current excerpt and camera MP4")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", PYTHONOPTIMIZE="0")
+    def run(name, *argv):
+        subprocess.run([sys.executable, "-B", name, *argv], cwd=root, env=env, check=True)
+
+    run("build.py")
+    run("verify.py")
+    run("clouds.py")
+    if args.santis:
+        here = args.santis.resolve()
+        run("current.py",here)
+        run("pulse_report.py")
+        run("camera.py",here/"Santis-observation.mp4")
+        run("camera_report.py",here/"Santis-observation.mp4")
+    else:
+        run("current.py")
+        print("Säntis instrument data skipped. Supply --santis DIRECTORY to include it.")
+    if args.archive:
+        run("telex.py", args.archive.resolve())
+        run("diagnose.py", args.archive.resolve())
+        run("distinguish.py")
+        run("report.py")
+    else:
+        print("Balloon comparison skipped. Supply a local copy of TELEX_raw.zip to include it.")
+
+if __name__ == "__main__":
+    check()

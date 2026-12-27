@@ -1,0 +1,90 @@
+namespace storm
+
+// Electrostatics on n^3 nodes, x fastest. The outer faces have fixed
+// potential in volts. The interior contains charge density in C/m^3.
+// Uniform spacing h in metres, constant permittivity in F/m.
+@derive(Copy)
+pub struct Grid {
+    n:u64, h:f64, epsilon:f64,
+    rho:std.ffi.MutPtr<f64>, phi:std.ffi.MutPtr<f64>
+}
+
+@derive(Copy)
+pub struct Result { steps:u64, residual:f64, converged:bool }
+
+// The defect has units V. At a solution the six neighbours minus
+// six times the centre equals -rho*h*h/epsilon.
+priv fn defect(g:Grid, i:u64, scale:f64) -> f64 needs { std.Unsafe } {
+    let a=g.phi
+    let n=g.n
+    let page=n*n
+    let c=a.read_at(i)
+    let x=(a.read_at(i-1)-c)+(a.read_at(i+1)-c)
+    let y=(a.read_at(i-n)-c)+(a.read_at(i+n)-c)
+    let z=(a.read_at(i-page)-c)+(a.read_at(i+page)-c)
+    x+y+z+g.rho.read_at(i)*scale
+}
+
+// Absolute infinity norm of the remaining charge imbalance in C/m^3.
+// Recompute on the complete iterate, never on partially updated nodes.
+pub fn imbalance(g:Grid) -> f64 needs { std.Unsafe } {
+    let worst:f64=0.0
+    let scale=g.h*g.h/g.epsilon
+    let n=g.n
+    for z in 1..(n-1) {
+        for y in 1..(n-1) {
+            let row=n*(y+n*z)
+            for x in 1..(n-1) {
+                let e=std.f64.abs(defect(g,row+x,scale))
+                if !(e>=0.0) { return -1.0 }
+                if e>worst { worst=e }
+            }
+        }
+    }
+    worst/scale
+}
+
+// Successive over-relaxation. Each colour sees only opposite-colour
+// neighbours. The iteration count measures solver work, never time.
+pub fn solve(g:Grid, omega:f64, tol:f64, limit:u64) -> Result needs { std.Unsafe } {
+    let n=g.n
+    let scale=g.h*g.h/g.epsilon
+    let step=0u64
+    let err=imbalance(g)
+    while step<limit && err>tol {
+        for parity in 0..2u64 {
+            for z in 1..(n-1) {
+                for y in 1..(n-1) {
+                    let row=n*(y+n*z)
+                    let x=1+((y+z+parity)&1)
+                    while x<n-1 {
+                        let i=row+x
+                        g.phi.write_at(i,g.phi.read_at(i)+(omega/6.0)*defect(g,i,scale))
+                        x+=2
+                    }
+                }
+            }
+        }
+        step+=1
+        if step%4==0 || step==limit { err=imbalance(g) }
+    }
+    Result { steps:step,residual:err,converged:err>=0.0 && err<=tol }
+}
+
+// E = -grad(phi) in V/m. Second order, including the one-sided
+// estimates on grounded and other prescribed faces.
+pub fn component(g:Grid, out:std.ffi.MutPtr<f64>, stride:u64) needs { std.Unsafe } {
+    let n=g.n
+    let a=g.phi
+    for i in 0..(n*n*n) {
+        let j=(i/stride)%n
+        let value=if j==0 {
+            3.0*a.read_at(i)-4.0*a.read_at(i+stride)+a.read_at(i+2*stride)
+        } else if j==n-1 {
+            4.0*a.read_at(i-stride)-3.0*a.read_at(i)-a.read_at(i-2*stride)
+        } else {
+            a.read_at(i-stride)-a.read_at(i+stride)
+        }
+        out.write_at(i,value/(2.0*g.h))
+    }
+}

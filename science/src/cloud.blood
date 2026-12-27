@@ -1,0 +1,50 @@
+namespace storm
+
+// A finite spherical charge region, not a resolved cloud or microphysics
+// scheme. Each input row holds (x,y,z,radius) in metres and signed Q in C.
+// The corresponding image below z=0 enforces a flat, grounded conductor.
+// All spheres must be interior so only exterior 1/r values occur on faces.
+pub fn prescribe(g:Grid, rows:std.ffi.MutPtr<f64>, count:u64, ambient:f64) -> bool needs { Host, std.Unsafe } {
+    let n=g.n
+    let length=(n-1).to_f64()*g.h
+    if !(std.f64.abs(ambient)<=10000000.0) { return false }
+    for k in 0..count {
+        let r=rows.read_at(5*k+3)
+        let q=rows.read_at(5*k+4)
+        if !(r>=2.0*g.h && std.f64.abs(q)<=100000.0) { return false }
+        for axis in 0..3u64 {
+            let v=rows.read_at(5*k+axis)
+            if !(v>r && length-v>r) { return false }
+        }
+    }
+    for z in 0..n {
+        let h=z.to_f64()*g.h
+        for y in 0..n {
+            for x in 0..n {
+                let i=x+n*(y+n*z)
+                if z==0 { continue }
+                let edge=z==n-1 || x==0 || y==0 || x==n-1 || y==n-1
+                let value=if edge { -ambient*h } else { 0.0 }
+                for k in 0..count {
+                    let a=x.to_f64()*g.h-rows.read_at(5*k)
+                    let b=y.to_f64()*g.h-rows.read_at(5*k+1)
+                    let center=rows.read_at(5*k+2)
+                    let r=rows.read_at(5*k+3)
+                    let q=rows.read_at(5*k+4)
+                    let d=a*a+b*b+(h-center)*(h-center)
+                    if edge {
+                        let mirror=a*a+b*b+(h+center)*(h+center)
+                        value+=q*(1.0/Host.root(d)-1.0/Host.root(mirror))/(12.566370614359172*g.epsilon)
+                    } else if d<r*r {
+                        // Normalized compact density. The integral of
+                        // (1 - u²)² u² for 0 <= u <= 1 is 8/105.
+                        let t=1.0-d/(r*r)
+                        value+=105.0*q*t*t/(100.53096491487338*r*r*r)
+                    }
+                }
+                if edge { g.phi.write_at(i,value) } else { g.rho.write_at(i,value) }
+            }
+        }
+    }
+    true
+}

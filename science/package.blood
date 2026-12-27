@@ -1,0 +1,10 @@
+Package {
+    name: "storm"
+    entry: "storm.main"
+    toolchain: "0.0.22"
+    src: "src"
+    ffi: Ffi {
+        symbols: ["read", "write", "calloc", "free", "sqrt"]
+        linux: Link { libs: ["c", "m"] }
+    }
+}

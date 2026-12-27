@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blood Lightning · Flight 41</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1115;color:#f2f6fc;font:16px/1.46 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{margin:auto;max-width:1152px;padding:32px 30px}header,.controls,.legend,.stats{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}header{border-bottom:1px solid #39414b;padding-bottom:13px;letter-spacing:.09em;font-size:13px;font-weight:650}h1{font-size:clamp(27px,3.6vw,43px);letter-spacing:-.04em;line-height:1.08;margin:30px 0 10px}p{margin:0 0 20px;color:#b8c5d2;max-width:86ch}header span,a{color:#8fcfff}
+button,select{font:inherit;font-size:14px;color:inherit;background:#1c232c;border:1px solid #36414d;padding:7px 10px;border-radius:7px;cursor:pointer}
+button[aria-pressed=true]{background:#153a58;color:#a3daff;border-color:#559ccf}button:hover,select:hover{border-color:#a3daff}
+.controls{justify-content:flex-start;gap:5px}label{margin-left:auto;font-size:14px}select{margin-left:5px}.legend{justify-content:flex-start;gap:20px;font-size:14px;margin:22px 0 0}.legend b{font-weight:550}.panel{background:#141a21;border-radius:14px;padding:20px 23px;margin:18px 0}svg{display:block;width:100%;overflow:visible}svg text{font:13px system-ui;fill:#bac9d9}.stats{align-items:start;border-top:1px solid #313d49;padding-top:16px}.stats b{font-size:clamp(21px,2.5vw,32px);font-weight:575;display:block;letter-spacing:-.02em}.stats div{flex:1;min-width:136px;font-size:14px;color:#b3c2d2}small{font-size:13px;color:#a7b8c8}section{padding:7px 5px}strong{color:white}#reading{font-size:15px;min-height:23px;color:#c1d2e4;margin:0 0 16px}summary{cursor:pointer;color:#98d2ff;margin-bottom:12px}#plot{touch-action:pan-y}h2{font-size:19px;margin:0 0 8px}.note{margin-bottom:12px}a{text-underline-offset:3px}@media(max-width:690px){main{padding:18px 12px}.panel{padding:15px 10px}label{margin:4px 0}.stats div{min-width:130px}.legend{gap:12px}header{font-size:11px}}
+</style>
+<main>
+<header>BLOOD LIGHTNING <span>TELEX &nbsp; / &nbsp; FLIGHT 41 &nbsp; · &nbsp; 29 JUN 2004</span></header>
+<h1>How close was the electric field?</h1>
+<p>Blood used 453 vertical field readings to fit a model of one storm. Nine altitude bands were left out of the fit. Each dot is one of the 473 readings kept for this comparison.</p>
+<div class=panel>
+<div style="display:flex;gap:6px 18px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:14px">
+<label style="margin:0">Field<select id=component><option value="0">Vertical</option><option value="6">Total strength</option><option value="9">Horizontal strength</option></select></label>
+<label style="margin:0">Model<select id=model><option value=2>200 m grid</option><option value=4>400 m grid</option><option value=5>Continuous</option></select></label>
+</div>
+<div class=controls id=buttons></div>
+<div class=legend><b>● &nbsp; Balloon</b><b style="color:#89ccff">━ &nbsp; Blood</b><b style="color:#efc383">┄ &nbsp; Linear interpolation</b></div>
+<svg id=plot tabindex=0 role=img aria-label="Vertical electric field in kilovolts per metre against altitude. White dots show withheld readings, blue shows the estimated field, yellow shows interpolation."></svg>
+<div id=reading aria-live=polite></div>
+<div class=stats id=summary></div>
+</div>
+<section>
+<h2 id="finding">Where the model missed</h2>
+<div id=detail>
+<p class=note>Between 5.3 and 5.7 km, the balloon averaged <strong>−134.5 kV/m</strong>. The 200 m grid gave <strong>−42.2 kV/m</strong>. These 18 readings account for 46% of the total squared error. Straight-line interpolation had lower error in all nine bands. Switching to the exact continuous solution for the same nine charge regions barely changes the overall result.</p>
+</div>
+<div id=extra hidden>
+<p class=note>Blood estimated all three components using only vertical measurements for the fit. Interpolation also uses horizontal measurements from the training altitudes. The total strength uses all three components. The horizontal strength uses two and is particularly sensitive to <a href="https://doi.org/10.1175/JTECH-D-25-0015.1">instrument swing</a>. Both views use the 200 m grid.</p>
+</div>
+<p class=note>Blood assumed a stationary cloud with one vertical stack of charge regions. The balloon moved through an evolving storm. This is a test within one flight. It cannot establish accuracy on a new storm or identify the true arrangement of charge.</p>
+<details><summary>How to read the numbers</summary>
+<p>The chart shows electric field (kV/m) by recorded altitude (km). The vertical field has a sign. Strength is always positive or zero. It draws estimates only in the withheld bands. The gaps include the fitting data and buffers. Select an altitude band or point to the chart to inspect the readings. The continuous option evaluates the same fitted charge model analytically.</p>
+<p>Root mean square error gives large misses more weight. Relative error divides it by the measured root mean square. The sign score counts how often the estimate has the measured polarity. Mean bias is the average estimate minus the average measurement. Linear interpolation uses the closest training altitudes above and below. The same training altitudes apply throughout. The 453 fitting samples, 264 buffer samples and 473 test readings are correlated within one flight.</p>
+</details>
+<details><summary>Could a program tell which readings came from the balloon?</summary>
+<p>In a label-hidden comparison, a fixed rule picked the balloon in 6 of 9 bands. It chose the profile that bent more between 100 m averages. After removing the average and scaling both curves to equal strength, the rule again scored 6 of 9. The same scores occurred against straight-line interpolation. This was an exploratory check designed after seeing the flight. Nine related bands cannot settle whether an unseen storm would be distinguishable.</p></details>
+<small>Derived from Stock, Bruning, Calhoun, Mansell, Chmielewski, Ringhausen, Waugh &amp; Weiss (2025), <a href="https://doi.org/10.5281/zenodo.17048214">Balloon-borne Electric Field Meter</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Filtered by altitude and position. Estimates and scores by Blood Lightning.</small>
+</section>
+</main>
+<script>
+const rows=OBSERVATIONS, q=id=>document.getElementById(id), svg=q('plot')
+let band=0,model=2,component=0,active=[],sx,selection=-1
+q('buttons').innerHTML=Array.from({length:10},(_,j)=>'<button onclick="pick('+j+')" aria-label="'+(j?'Band '+j+'.3 to '+j+'.7 kilometres':'All withheld readings')+'">'+(j?j+'.3–'+j+'.7':'All bands')+'</button>').join('')
+q('component').onchange=e=>{
+ component=Number(e.target.value)
+ q('model').disabled=component!==0
+ q('model').value=component?2:model
+ q('detail').hidden=component!==0
+ q('extra').hidden=component===0
+ q('finding').textContent=component?'What the strength comparison tests':'Where the model missed'
+ draw()
+}
+function pick(i){band=i;draw()}
+q('model').onchange=e=>{model=Number(e.target.value);draw()}
+function draw(){
+ const w=Math.max(305,svg.clientWidth),h=w<550?305:328,left=47,right=w-13,top=33,bottom=h-42
+ const lo=band?band+.3:1,hi=band?band+.7:10
+ document.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===band))
+ selection=-1
+ const jModel=component?2:model
+ active=rows.filter(a=>!band||Math.floor(a[0]/1000)===band).map(r=>component?[r[0],...r.slice(component,component+3)]:r)
+ const title=['Vertical field','Total strength','Horizontal strength'][q('component').selectedIndex]
+ svg.setAttribute('aria-label',title+' in kilovolts per metre against altitude. Use arrow keys to inspect readings.')
+ sx=x=>left+(right-left)*(x-lo)/(hi-lo)
+ const max=Math.max(...active.flatMap(r=>[1,jModel,3].map(i=>Math.abs(r[i])/1000)))
+ const unit=max>25?10:max>5?2:1
+ const by=Math.max(unit,Math.ceil(max/unit)*unit)
+ const ylo=component?0:band?-by:-160,yhi=component||band?by:80,sy=y=>top+(bottom-top)*(yhi-y)/(yhi-ylo)
+ svg.setAttribute('viewBox','0 0 '+w+' '+h)
+ let s='<text x="2" y="15">'+title+' (kV/m)</text>'
+ for(let i=1;i<=9;i++){
+   if(band&&band!==i)continue
+   s+='<rect fill="#213041" opacity=".54" x="'+sx(i+.3)+'" y="'+top+'" width="'+(sx(i+.7)-sx(i+.3))+'" height="'+(bottom-top)+'"/>'
+ }
+ const count=band||component?4:6
+ for(let i=0;i<=count;i++){let y=ylo+i*(yhi-ylo)/count;s+='<path stroke="'+(y===0?'#879db1':'#314050')+'" d="M'+left+' '+sy(y)+'H'+right+'"/><text x="'+(left-8)+'" text-anchor="end" y="'+(sy(y)+4)+'">'+y+'</text>'}
+ const steps=band?4:9
+ for(let i=0;i<=steps;i++){let x=lo+i*(hi-lo)/steps;s+='<text text-anchor="middle" x="'+sx(x)+'" y="'+(bottom+18)+'">'+x.toFixed(band?1:0)+'</text>'}
+ s+='<text text-anchor="middle" x="'+((left+right)/2)+'" y="'+(h-2)+'">Altitude (km)</text>'
+ for(const j of [3,jModel]){
+  for(let i=1;i<=9;i++){
+   const seg=active.filter(r=>Math.floor(r[0]/1000)===i)
+   if(seg.length)s+='<polyline fill="none" stroke="'+(j===3?'#efc383':'#89ccff')+'" stroke-width="2.4" stroke-dasharray="'+(j===3?'5,3':'none')+'" points="'+seg.map(r=>sx(r[0]/1000)+','+sy(r[j]/1000)).join(' ')+'"/>'
+  }
+ }
+ for(const r of active)s+='<circle cx="'+sx(r[0]/1000)+'" cy="'+sy(r[1]/1000)+'" fill="white" opacity=".8" r="'+(band?2.6:1.55)+'"/>'
+ svg.innerHTML=s+'<path id=pointer stroke="#ebfbff" opacity=".6" stroke-dasharray="2,3" />'
+ const rms=j=>Math.sqrt(active.reduce((v,r)=>v+(r[1]-(j?r[j]:0))**2,0)/active.length)/1000
+ const n=rms(jModel),f=v=>v.toFixed(2)
+ const items=[['Blood error',f(n)+' kV/m','#89ccff'],['Interpolation error',f(rms(3))+' kV/m','#efc383'],['Relative RMS error',(100*n/rms(0)).toFixed(1)+'%','white'],component?['Mean bias',f(active.reduce((a,r)=>a+r[2]-r[1],0)/(1000*active.length))+' kV/m','white']:['Correct polarity',(100*active.filter(r=>Math.sign(r[jModel])===Math.sign(r[1])).length/active.length).toFixed(1)+'%','white']]
+ q('summary').innerHTML=items.map(([a,b,c])=>'<div>'+a+'<b style="color:'+c+'">'+b+'</b></div>').join('')
+ q('reading').textContent=active.length+' readings  ·  Point or use arrow keys to inspect.'
+ svg.onpointermove=e=>{
+ const x=(e.clientX-svg.getBoundingClientRect().left)*w/svg.getBoundingClientRect().width
+ select(active.reduce((a,b,i)=>Math.abs(sx(active[a][0]/1000)-x)<Math.abs(sx(b[0]/1000)-x)?a:i,0))}
+ svg.onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+ e.preventDefault()
+ select(Math.max(0,Math.min(active.length-1,e.key==='Home'?0:e.key==='End'?active.length-1:selection+(e.key==='ArrowLeft'?-1:1))))}
+ function select(i){
+ selection=i
+ const r=active[i]
+ q('pointer').setAttribute('d','M'+sx(r[0]/1000)+' '+top+'V'+bottom)
+ q('reading').textContent=r[0].toFixed(1)+' m   ·   Balloon '+f(r[1]/1000)+'   ·   Blood '+f(r[jModel]/1000)+'   ·   Interpolation '+f(r[3]/1000)+' kV/m'}
+}
+draw();window.onresize=draw
+</script></html>
