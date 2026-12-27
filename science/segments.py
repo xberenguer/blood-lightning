@@ -6,6 +6,7 @@ from leader import Tree,request,HEADER,META,EXE
 MODE=int.from_bytes(b'SGM1','little')
 FORKS=int.from_bytes(b'FRK1','little')
 FRAME=int.from_bytes(b'FRK2','little')
+TURN=int.from_bytes(b'FRK3','little')
 
 @dataclass(frozen=True)
 class SegmentTree(Tree):
@@ -21,7 +22,13 @@ class ForkTree(SegmentTree):
     stats:np.ndarray
     spacing:float
 
-def pack(parts=2,radius=1.,spacing=None,rotate=False,**kwargs):
+@dataclass(frozen=True)
+class TurnTree(ForkTree):
+    # Per decision, number of active non-root tips already aligned, tilted, capped.
+    counts:np.ndarray
+    persistence:float
+
+def pack(parts=2,radius=1.,spacing=None,rotate=False,persistence=None,**kwargs):
     data=request(scale=radius,**kwargs)
     args=HEADER.unpack_from(data)
     mode=MODE if spacing is None else FORKS
@@ -29,6 +36,10 @@ def pack(parts=2,radius=1.,spacing=None,rotate=False,**kwargs):
         if spacing is None:raise ValueError('Use spacing=0 to rotate the raw field rule')
         mode=FRAME
     options=struct.pack('<Q',parts) if spacing is None else struct.pack('<Qd',parts,spacing)
+    if persistence is not None:
+        if mode!=FRAME:raise ValueError('Set rotate=True and spacing to request tip persistence')
+        mode=TURN
+        options+=struct.pack('<d',persistence)
     return HEADER.pack(mode,*args[1:])+options+data[HEADER.size:]
 
 def execute(payload):
@@ -42,13 +53,17 @@ def execute(payload):
     if not 1<=n<=HEADER.unpack_from(payload)[1] or stop!=int(n==HEADER.unpack_from(payload)[1]):
         raise ArithmeticError('Unexpected stop')
     a=np.frombuffer(p.stdout,'<f8',offset=META.size)
-    audit=HEADER.unpack_from(payload)[0] in (FORKS,FRAME)
+    mode=HEADER.unpack_from(payload)[0]
+    audit=mode in (FORKS,FRAME,TURN)
     end=n*9+n*(n-1)//2*parts
-    if len(a)!=end+6*n*audit or not np.isfinite(a).all():
+    if len(a)!=end+6*n*audit+3*n*(mode==TURN) or not np.isfinite(a).all():
         raise ArithmeticError('Incorrect segment data')
     tree=(a[:9*n].reshape(n,9),a[9*n:end],bool(stop),parts)
     if audit:
-        return ForkTree(*tree,a[end:].reshape(n,6),struct.unpack_from('<d',payload,HEADER.size+8)[0])
+        fork=(*tree,a[end:end+6*n].reshape(n,6),struct.unpack_from('<d',payload,HEADER.size+8)[0])
+        if mode==TURN:
+            return TurnTree(*fork,a[end+6*n:].reshape(n,3),struct.unpack_from('<d',payload,HEADER.size+16)[0])
+        return ForkTree(*fork)
     return SegmentTree(*tree)
 
 def grow(**kwargs):

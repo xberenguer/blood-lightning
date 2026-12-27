@@ -1,0 +1,81 @@
+namespace storm
+
+// For one active end, shift its conditional direction probabilities without
+// changing its chance relative to the other ends. Scores lie in [-2,1].
+// Scratch holds one score per eligible direction, zeroed entries have no mass.
+priv fn moment(links:std.ffi.MutPtr<f64>,scores:std.ffi.MutPtr<f64>,
+               beta:f64) -> f64 needs { Host,std.Unsafe } {
+    let sum=0.0f64
+    for d in 0..26u64 {
+        let s=scores.read_at(d)
+        if s!=0.0 { sum+=s*links.read_at(d*7+6)*Host.exponential(beta*s) }
+    }
+    sum
+}
+
+// Return 0 for inactive, 1 for already aligned, 2 for solved and 3 for capped.
+priv fn tilt_end(t:Tree,m:u64,scale:f64,scores:std.ffi.MutPtr<f64>) -> u64 needs { Host,std.Unsafe } {
+    let p=t.sites.read_at(9*m+4).to_u64()
+    let dx=t.sites.read_at(9*m)-t.sites.read_at(9*p)
+    let dy=t.sites.read_at(9*m+1)-t.sites.read_at(9*p+1)
+    let dz=t.sites.read_at(9*m+2)-t.sites.read_at(9*p+2)
+    let len=Host.root(dx*dx+dy*dy+dz*dz)
+    let links=std.ffi.MutPtr.from_raw<f64>(t.links.raw()+m*26*7*8)
+    let original=0.0f64
+    let first=0.0f64
+    for d in 0..26u64 {
+        let a=7*d
+        scores.write_at(d,0.0)
+        let next=links.read_at(a+3)
+        if next==0.0 { continue }
+        let w=links.read_at(a+6)
+        if w==0.0 { continue }
+        let x=links.read_at(a)-t.sites.read_at(9*m)
+        let y=links.read_at(a+1)-t.sites.read_at(9*m+1)
+        let z=links.read_at(a+2)-t.sites.read_at(9*m+2)
+        let cosine=(dx*x+dy*y+dz*z)/(len*next)
+        let s=cosine-Host.exponential( -0.5*(len+next)/scale)
+        scores.write_at(d,s)
+        original+=w
+        first+=s*w
+    }
+    if original==0.0 { return 0 }
+    if first>=0.0 { return 1 }
+    let low=0.0f64
+    let high=12.0f64
+    let capped=moment(links,scores,high)<0.0
+    if !capped {
+        for _step in 0..40u64 {
+            let mid=(low+high)*0.5
+            if moment(links,scores,mid)<0.0 { low=mid } else { high=mid }
+        }
+    }
+    let total=0.0f64
+    for d in 0..26u64 {
+        let a=7*d
+        if links.read_at(a+3)==0.0 { continue }
+        let w=links.read_at(a+6)
+        if w==0.0 { continue }
+        let revised=w*Host.exponential(high*scores.read_at(d))
+        links.write_at(a+6,revised)
+        total+=revised
+    }
+    let factor=original/total
+    for d in 0..26u64 {
+        let a=7*d
+        if links.read_at(a+3)>0.0 { links.write_at(a+6,links.read_at(a+6)*factor) }
+    }
+    if capped { 3u64 } else { 2u64 }
+}
+
+pub fn orient_tips(t:Tree,i:u64,scale:f64,degree:std.ffi.MutPtr<u64>,
+                   scores:std.ffi.MutPtr<f64>,counts:std.ffi.MutPtr<f64>) needs { Host,std.Unsafe } {
+    for m in 1..(i+1) {
+        if degree.read_at(m)!=1 { continue }
+        let state=tilt_end(t,m,scale,scores)
+        if state>0 {
+            let slot=3*i+state-1
+            counts.write_at(slot,counts.read_at(slot)+1.0)
+        }
+    }
+}

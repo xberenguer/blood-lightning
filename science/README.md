@@ -14,10 +14,11 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks and synthetic channel studies offline. To reproduce the five channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py`, `python -B forks_report.py` and `python -B rotation_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. To reproduce the six channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py`, `python -B forks_report.py`, `python -B rotation_report.py` and `python -B persistence_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Direction and distance.html | persistence-runs.csv, persistence-summary.csv, persistence-score.csv | End-to-end displacement over 1 km, resolution, stability and projected shapes |
 | Turning the storm.html | rotation-links.csv, rotation-summary.csv, framed-links.csv, framed-summary.csv, rotation-trees.csv | First-step eligibility and whole-tree rotation tests |
 | Branching by distance.html | forks-runs.csv, forks-summary.csv, forks-score.csv | Fork rates, height and positive charge across 768 runs and three orientations of the shifted storm |
 | Charge and branches.html | wire.csv, segment-study.csv, wire-frozen.csv | Exact tapered body, electrical resolution on identical branches and growth across grid sizes |
@@ -27,6 +28,26 @@ The first command runs the analytical checks and synthetic channel studies offli
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## What if a growing tip remembers its direction over a distance?
+
+[Locked plan](PERSISTENCE.md) · [Blood implementation](src/persistence.blood) · [Independent checks](persistence_check.py) · [Paired runs](persistence_study.py) · [Scoring](persistence_score.py)
+
+FRK3 shifts the weights of viable links at a growing tip until the direction is sufficiently persistent or the correction reaches its cap. This preserves the total weight at each tip before grouping. The branching rule uses the revised mean extension length. Use `segments.grow(rotate=True,spacing=1000.,persistence=250.)` with distances in metres. A zero persistence value reproduces FRK2. Positive values leave the initial step and lateral choices unmodified before the groups are mixed. The 250 m assumption is a numerical experiment.
+
+All 648 cases reached 10 km of **summed** branch length with usable tip histories. Within each run we measured how far apart two points were along the same ancestry when separated by exactly 1 km of channel. We averaged over eligible tip extensions. The table gives the median absolute disagreement between matched 50 and 200 m runs over 24 seeds. Each storm uses three rules at three resolutions. Storm C has a new configuration and new seeds. A and B share a seed schedule.
+
+| Storm | Previous | Step-count rule | Distance rule | Reduction vs previous, 95% interval | 100 to 50 m checks passed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 239 m | 229 m | 44 m | 194 m [174, 227] | 3 / 4 |
+| B | 248 m | 248 m | 80 m | 168 m [122, 212] | 1 / 4 |
+| C | 244 m | 251 m | 77 m | 167 m [109, 203] | 4 / 4 |
+
+All six paired bootstrap intervals for the reduction in disagreement on this distance measure exclude zero. These are pointwise intervals conditional on the imposed storms. Both rules using directional memory are identical at 100 m by construction. The independent dense check used 315 decisions. A separate normalized Newton solve reproduced the activation counts, recomputed class probabilities and selections. Rotation, translation, charge scaling, polarity, blocked seeds and malformed inputs also passed.
+
+**The overall resolution test failed.** In A the median forks per kilometre increased by 11.84% between 100 and 50 m. In B displacement, height and positive charge fell by 10.25%, 11.57% and 24.36% respectively. In C agreement on forks per km across 200 and 50 m was worse than the step-count control. The fine-grid median straight-step proportion increased to 32–35% from 5–6%. The correction still fell short of its target for 1.8–5.5% of eligible tip distributions across the nine distance-rule groups. Sampling on just 26 directions may bias the appearance.
+
+The report uses the first seed in each case. It projects the actual simulated links through the wallpaper in a temporary renderer with identical camera, lighting and sky. The control affects shapes only. The display clock has no physical interpretation. The images are synthetic diagnostic projections. No measured optical or radio channel was used to choose the correction, and none of these results establish physical accuracy or perceptual quality.
 
 ## Does turning the charge regions change the discharge?
 

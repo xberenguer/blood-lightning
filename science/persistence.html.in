@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Direction and distance · Blood Lightning</title>
+<style>
+:root{color-scheme:dark;--gold:#ffc584;--blue:#8bd1ff;--dim:#b9c4ce;--line:#333b42;--ink:#ecf2f6}
+body{margin:auto;padding:22px 3.5%;max-width:1360px;background:#101316;color:var(--ink);font:16px/1.43 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,3.2vw,41px);letter-spacing:-.035em;line-height:1.1;margin:5px 0}
+h2{font-size:20px;letter-spacing:-.012em}
+p{color:var(--dim);margin:6px 0 12px}
+small{letter-spacing:.14em;font-size:12px;font-weight:700;color:var(--blue)}
+header,nav,label,.line,#tools,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,nav,.line,footer{justify-content:space-between}
+nav{margin:14px 0 12px;justify-content:flex-start;gap:12px 22px}
+label{color:var(--dim);font-size:15px}
+select,button{font:inherit;border:1px solid #414c55;border-radius:7px;color:var(--ink);background:#222930;padding:6px 10px;cursor:pointer}
+button{padding:7px 12px;min-width:82px;font-size:15px;font-weight:650}
+#view{background:var(--blue);border-color:transparent;color:#11171c;margin-left:auto}button:hover{filter:brightness(1.13)}
+input{accent-color:var(--blue);margin:0}
+#tools{background:#171d22;padding:10px 14px;border-radius:9px;margin:0 0 12px;gap:16px}#tools[hidden],canvas[hidden],img[hidden]{display:none}
+#tools .stretch{flex:1 0 45%}.stretch input{flex:1;min-width:100px}.stretch output{width:62px}
+#pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{--t:var(--gold);background:#161b20;border-radius:12px;border:1px solid var(--line);overflow:hidden}
+article+article{--t:var(--blue)}
+.line{padding:9px 15px}.line strong{font-size:19px;color:var(--t)}.line span{font-size:14px;color:var(--dim)}
+img,canvas{display:block;width:100%;height:auto;aspect-ratio:800/520;background:#0b0f13}
+.caption{padding:10px 15px;display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+.caption span{font-size:14px;color:var(--dim)}
+.caption b{font-size:23px;display:block;color:var(--ink)}
+.caption span:first-child b{color:var(--t)}
+.note,footer{color:var(--dim);font-size:14px;margin-top:10px}
+section{border-top:1px solid var(--line);padding:15px 0 6px;margin-top:16px;display:grid;grid-template-columns:1.2fr 1fr;gap:36px}
+section p{margin-top:4px;font-size:15px}
+#bars{display:grid;grid-template-columns:auto 1fr 56px;gap:8px;align-items:center;font-size:14px}
+#bars div{height:10px;border-radius:3px;background:#232b33}#bars i{display:block;height:100%;border-radius:3px}
+#bars b{text-align:right}
+#results{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#results div{font-size:14px;color:var(--dim);padding:8px 10px;border-radius:7px;background:#1b2127;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#results b{color:var(--blue)}#results b.no{color:var(--gold)}
+footer{border-top:1px solid var(--line);padding:10px 0 0}
+@media(max-width:930px){.caption{gap:5px;padding:9px}.caption b{font-size:19px}.caption span{font-size:12px}section{gap:20px;grid-template-columns:1fr}.line{gap:4px;padding:8px 12px}nav{gap:9px}#view{margin-left:0}}
+@media(max-width:690px){#pair{grid-template-columns:1fr}body{padding:15px 4%;font-size:15px}#tools .stretch{flex-basis:100%}label{gap:6px}#results{grid-template-columns:1fr}nav{justify-content:space-between}.caption{padding:10px 12px}.line strong{font-size:17px}}
+</style>
+<header><div><small>BLOOD LIGHTNING &nbsp; / &nbsp; 648 SIMULATIONS</small>
+<h1>How far does a kilometre of lightning go?</h1></div></header>
+<p>Trace 1 km along a channel. Its bends determine the straight-line distance between the ends. We tested how much that distance depends on the grid.</p>
+<nav><label>Storm<select id="storm"><option value="1">A</option><option value="2">B</option><option value="3">C</option></select></label>
+<label>Grid<select id="grid"><option value="50">50 m</option><option value="100">100 m</option><option value="200">200 m</option></select></label>
+<label>Compare with<select id="rule"><option value="field">Previous solver</option><option value="steps">Fixed step count</option></select></label>
+<button id="view">Explore 3D paths</button></nav>
+<div id="tools" hidden><button id="play">Play</button><label class="stretch">Total growth<input type="range" min="0" max="100" value="100" id="progress"><output id="km"></output></label><label>Rotate<input type="range" id="angle" min="0" max="360" value="23"></label></div>
+<div id="pair"></div>
+<p class="note" id="note"></p>
+<section>
+<div><h2>Does the grid change the answer?</h2>
+<p>Median difference between the 50 m and 200 m runs with matching random draws. A shorter bar means better agreement.</p><div id="bars"></div><p class="note" id="ci"></p></div>
+<div><h2 id="verdict"></h2><p>We halved the grid spacing from 100 m to 50 m. For a pass, every median must change by less than 10%.</p><div id="results"></div></div>
+</section>
+<footer>Both panels are synthetic. The assumed 250 m persistence length has yet to be validated against real discharges. The 26 directions can produce unnaturally straight runs.</footer>
+<script>
+const D=__DATA__,get=id=>document.getElementById(id)
+const storm=get('storm'),grid=get('grid'),rule=get('rule'),angle=get('angle'),progress=get('progress')
+const labels={field:'Previous solver',steps:'Fixed step count',metres:'Direction by distance'}
+const colors=['#ffc584','#b2bec9','#8bd1ff']
+let paths=[],timer,three=false
+const pct=n=>(n*100).toFixed(1)+'%'
+for(let j=0;j<2;j++){
+ let a=document.createElement('article')
+ a.innerHTML='<div class="line"><strong id="name'+j+'"></strong><span id="stats'+j+'"></span></div><img id="img'+j+'" alt="Simulated lightning projected onto a common storm sky"><canvas width="1200" height="780" id="can'+j+'" hidden aria-label="Projection of the branching 3D channel"></canvas><div class="caption" id="cap'+j+'"></div>'
+ get('pair').append(a)
+}
+function draw(){
+ const fraction=progress.value/100,r=angle.value*Math.PI/180
+ get('km').textContent=(10*fraction).toFixed(1)+' km'
+ const pts=paths.flatMap(t=>t.xyz)
+ const high=Math.max(...pts.map(v=>v[2])),low=Math.min(...pts.map(v=>v[2])),mid=(high+low)/2
+ const scale=Math.min(435/Math.max(...pts.map(v=>Math.hypot(v[0],v[1]))),674/(high-low),.42)
+ const project=([x,y,z])=>[606+(x*Math.cos(r)+y*Math.sin(r))*scale,390-(z-mid)*scale]
+ paths.forEach((t,j)=>{
+  const ctx=get('can'+j).getContext('2d')
+  ctx.clearRect(0,0,1200,780);ctx.lineCap='round';ctx.font='25px system-ui';ctx.fillStyle='#94a3af'
+  for(let z=Math.ceil(low/500)*500;z<=high;z+=500){
+    const y=project([0,0,z])[1];ctx.strokeStyle='#232d35';ctx.lineWidth=2
+    ctx.beginPath();ctx.moveTo(123,y);ctx.lineTo(1170,y);ctx.stroke();ctx.fillText((z/1000).toFixed(1)+' km',18,y+8)
+  }
+  let dist=0,links=0
+  ctx.lineWidth=4.5;ctx.strokeStyle=colors[j*2];ctx.beginPath()
+  for(let k=1;k<t.xyz.length&&dist<10000*fraction;k++){
+    let a=t.xyz[t.parent[k]],b=t.xyz[k]
+    ctx.moveTo(...project(a));ctx.lineTo(...project(b))
+    dist+=Math.hypot(...b.map((x,i)=>x-a[i]));links++
+  }
+  ctx.stroke()
+  ctx.fillStyle='#edf2f5';ctx.beginPath();ctx.arc(...project(t.xyz[0]),7,0,Math.PI*2);ctx.fill()
+  ctx.textAlign='right';ctx.fillText(links+' links',1170,42);ctx.textAlign='left'
+  ctx.fillRect(1155-500*scale,731,500*scale,3);ctx.fillText('500 m',1060,718)
+ })
+}
+function stop(){clearInterval(timer);timer=null;get('play').textContent='Play'}
+function show(){
+ stop()
+ const pick=(lst,n)=>lst.find(s=>s.case==storm.value&&s.h==grid.value&&s.rule==n)
+ paths=[rule.value,'metres'].map(n=>pick(D.shots,n))
+ paths.forEach((t,j)=>{
+    const s=pick(D.summary,t.rule)
+    get('name'+j).textContent=labels[t.rule]
+    get('stats'+j).textContent=(t.height/1000).toFixed(2)+' km tall · '+(t.nodes-1)+' links'
+    const img=get('img'+j)
+    img.src=D.images[t.image];img.hidden=three;get('can'+j).hidden=!three
+    get('cap'+j).innerHTML='<span><b>'+Math.round(+s.advance_m)+' m</b>Advance per km</span><span><b>'+(+s.turn_deg).toFixed(1)+'°</b>Mean turn</span><span><b>'+pct(+s.straight)+'</b>Straight steps</span>'
+ })
+ get('note').textContent='The '+(three?'paths show growth order, with no physical clock':'skies use the same wallpaper renderer, camera and exposure')+'. The examples use seed '+paths[0].seed+'. Numbers below each image are medians across 24 runs. A straight step turns less than 0.1°.'
+ const scores=D.score.filter(s=>s.case==storm.value),a=scores.find(s=>s.control==rule.value&&s.metric==='advance_m')
+ get('bars').innerHTML=['field','steps','metres'].map((n,j)=>{
+    const value=+(j===2?a.after:scores.find(s=>s.control===n&&s.metric==='advance_m').base)
+    return '<span>'+labels[n]+'</span><div><i style="width:'+value/3+'%;background:'+colors[j]+'"></i></div><b>'+Math.round(value)+' m</b>'
+ }).join('')
+ get('ci').textContent='Reduction against '+labels[rule.value].toLowerCase()+' · '+Math.round(+a.reduction)+' m (95% bootstrap interval '+Math.round(+a.low)+'–'+Math.round(+a.high)+' m).'
+ const items=scores.filter(s=>s.control==rule.value)
+ get('verdict').textContent='Distance rule · '+items.filter(s=>+s.stable).length+' of 4 checks passed'
+ get('results').innerHTML=items.map((s,i)=>'<div>'+['Advance','Height','Positive charge','Forks per km'][i]+'<b class="'+(+s.stable?'':'no')+'">'+(+s.relative_change>=0?'+':'')+pct(+s.relative_change)+'</b></div>').join('')
+ if(three)draw()
+}
+for(const el of [storm,grid,rule])el.onchange=show
+get('view').onclick=()=>{three=!three;get('tools').hidden=!three;get('view').textContent=three?'See wallpaper':'Explore 3D paths';show()}
+angle.oninput=draw;progress.oninput=()=>{stop();draw()}
+get('play').onclick=()=>{if(timer)return stop();if(+progress.value===100)progress.value=0;draw();get('play').textContent='Pause'
+ timer=setInterval(()=>{progress.value=+progress.value+1;draw();if(+progress.value>=100)stop()},70)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+show()
+</script></html>
