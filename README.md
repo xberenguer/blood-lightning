@@ -2,11 +2,11 @@
 
 **Flashing light** · [Preview](#preview) · [Visual guide](#how-the-storm-was-made) · [Gallery](#the-storm-gallery) · [Blood code](#read-one-flash-in-blood) · [Size](#what-fits-in-407-kb) · [Build](#build-and-run) · [Tests](#what-the-tests-cover)
 
+An ASCII live wallpaper for Linux desktops with Wayland layer shell, written in **[Blood](https://blood-lang.org/)**. Clouds drift left across 121,856 fixed characters. The lightning and the keyboard backlight share one clock.
+
 ![Blood Lightning. A 12-second loop of three consecutive strikes and a synchronized keyboard on a MacBook Air.](docs/hero.webp)
 
-A living ASCII wallpaper written in **[Blood](https://blood-lang.org/)**. Clouds drift left across 121,856 fixed characters. Every flash lights the sky and the keyboard from the same clock.
-
-Tested on a **13-inch M4 MacBook Air running Omarchy** with Hyprland on ARM64 Linux. [Wayland requirements and setup](#build-and-run).
+Tested on a **13-inch M4 MacBook Air running Omarchy** with Hyprland on ARM64 Linux. [Wayland requirements and setup](#build-and-run) · [Debug keyboard sync](docs/engineering.md)
 
 ## Preview
 
