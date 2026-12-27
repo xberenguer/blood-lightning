@@ -1,0 +1,131 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Lightning · Branching by distance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101418;color:#eef5fa;font:16px/1.42 system-ui,sans-serif;font-variant-numeric:tabular-nums;color-scheme:dark}
+main{max-width:1390px;margin:auto;padding:24px 3.25vw}header,nav,.row,footer,.controls,.stats{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+header{font-size:13px;color:#a6bacb;font-weight:650;letter-spacing:1.1px}b,a,.blue{color:#8dcfff}.gold{color:#ffca7b}
+h1{font-size:clamp(28px,3.1vw,42px);letter-spacing:-.04em;margin:11px 0 6px;line-height:1.16}h2{font-size:22px;letter-spacing:-.025em;margin:0 0 6px}
+p{color:#becbd7;margin:0 0 12px}small,footer,output{color:#aebfce;font-size:14px;font-weight:400}
+button,select{font:inherit;cursor:pointer;background:#1c2934;color:#edf6fc;border:1px solid #42576b;border-radius:7px;padding:6px 11px;font-size:15px;max-width:100%}nav{padding:2px 0 14px}
+.dual,section{display:grid;grid-template-columns:1fr 1fr;gap:18px}figure{margin:0;overflow:hidden;background:#18212a;border-radius:10px;min-width:0}
+figcaption{padding:9px 14px;font-weight:620;font-size:17px}.stats{padding:9px 14px;font-size:15px}
+canvas,img{width:100%;aspect-ratio:1.85;display:block;background:#070d14}canvas{cursor:grab;touch-action:none}canvas:active{cursor:grabbing}img{object-fit:cover}
+[hidden]{display:none!important}input{min-width:72px;flex:1;accent-color:#8dcfff}output{min-width:112px}
+.controls{margin:13px 0 7px}.controls button:first-child{width:84px}
+section,footer{margin-top:17px;border-top:1px solid #354550;padding:18px 0 3px;gap:28px}section>div{min-width:0}
+table{border-collapse:collapse;width:100%;text-align:right;margin:6px 0 10px}th{font-size:14px;color:#abc1d2;font-weight:500}
+th,td{padding:6px 5px;border-bottom:1px solid #303e4c}td:first-child,th:first-child{text-align:left}.sel{background:#203544}
+.graph{display:grid;grid-template-columns:56px 1fr 50px;gap:8px;align-items:center;margin:10px 0;font-size:15px}.graph div{display:grid;gap:3px}
+.graph i{height:10px;border-radius:3px;background:#8399ad}.graph i:last-child{background:#8dcfff}
+.graph strong{font-size:14px;text-align:right;color:#b3c8da;font-weight:550;line-height:1.2}
+#take{color:#d5eafa}.fine{font-size:14px;margin-top:8px}
+@media(max-width:940px){section{grid-template-columns:1fr}main{padding:16px}.stats{gap:7px;padding:7px;font-size:14px}figcaption{font-size:15px}.dual{gap:12px}nav{justify-content:start}}
+@media(max-width:725px){.dual{grid-template-columns:1fr}.stats{font-size:14px}.row{gap:6px}th,td{font-size:13px;padding:4px 2px}table{display:block;overflow-x:auto}input{min-width:50px}output{min-width:80px;font-size:12px}button,select{padding:6px 8px;font-size:14px}.controls{gap:4px}.controls button:first-child{width:67px}}
+</style>
+<main><header><b>BLOOD LIGHTNING &nbsp; / &nbsp; GROWTH EXPERIMENT</b><span>768 SIMULATIONS &nbsp; · &nbsp; 3 GRID SIZES</span></header>
+<h1>How often should lightning split?</h1>
+<p>Both runs start with the same cloud charges and random numbers. On the right, the chance of a side branch depends on the distance a step covers.</p>
+<nav><div class="row"><select id="step" aria-label="Grid interval"><option value="50">50 m grid</option><option value="100">100 m grid</option><option value="200">200 m grid</option></select>
+<select id="storm" aria-label="Upper charge location"><option value="0">Charges aligned</option><option value="1">1 km shift · 0°</option><option value="2">1 km shift · 22.5°</option><option value="3">1 km shift · 45°</option></select></div>
+<small id="hint"></small><button id="swap">Wallpaper view</button></nav>
+<div class="dual" id="panes"></div>
+<div class="controls"><button id="play">Replay</button><input type="range" aria-label="Combined length of all branches" id="length" value="100" max="100"><output id="number"></output><button id="reset">Reset</button></div>
+<small id="note"></small>
+<section><div><div class="row"><h2>Forks per kilometre</h2><small>Original in grey · New in blue</small></div>
+<p id="cohort"></p><div id="bars"></div><small>Each fork is a location where at least three segments meet. Later branches at the same location count only once.</small></div>
+<div><h2>What changes with the grid?</h2><p>Each value shows how far apart the 50 m and 200 m results were for the same random draws. Smaller differences mean more consistent predictions.</p>
+<table><thead><tr><th>Median gap</th><th>Original</th><th>New</th><th>Reduction</th></tr></thead><tbody id="gaps"></tbody></table><p id="take"></p></div></section>
+<section><div><h2>How certain is the improvement?</h2><p>The ranges below show the reduction in each gap. They come from resampling whole runs in matched groups 4,096 times.</p>
+<table><thead><tr><th>Reduction</th><th>Estimate</th><th>95% interval</th></tr></thead><tbody id="ranges"></tbody></table>
+<small>These intervals describe variation across the random draws. Real storms can differ in many other ways.</small></div>
+<div><h2>What remains uncertain?</h2><p>We chose one side branch per kilometre as a test setting when both extension and branching were possible. The electric field still guides which direction wins within each group.</p>
+<p>Every tree could keep growing after the 10 km cutoff. The grid allows only 26 directions. This produces angular turns and may change how far a channel reaches.</p>
+<small>Physical timing, cloud evolution, heating and light emission remain outside this experiment. The compact wallpaper runs separately.</small></div></section>
+<footer><span>Blood · Synthetic storm · Illustrative light</span><a href="https://doi.org/10.1029/2019JD031360">Background on side branches and tip growth</a></footer></main>
+<script>
+const [examples,scores,summary]=DATA_HERE
+const $=id=>document.getElementById(id)
+let sky=false,timer=0,angle=23,shown=[]
+const blue='#8dcfff',gold='#ffca7b'
+const item=(a,cls='')=>'<tr class="'+cls+'">'+a.map(k=>'<td>'+k+'</td>').join('')+'</tr>'
+function figures(){
+ const aligned=$('storm').value==='0',name=aligned?'aligned':'shifted'
+ const values=scores.filter(r=>r.case===name&&+r.rule_m===1000)
+ $('cohort').textContent=aligned?'Medians from 32 paired runs per grid with the charged regions directly above one another.':'Medians from 16 pairs after averaging all three shift angles for each seed. The images show the selected angle.'
+ const bars=summary.filter(r=>r.case===name&&r.azimuth===(aligned?'':'mean'))
+ $('bars').innerHTML=[50,100,200].map(h=>{
+   const vals=[0,1000].map(m=>+bars.find(r=>+r.step_m===h&&+r.rule_m===m).forks_km)
+   return '<div class="graph"><span>'+h+' m</span><div>'+vals.map(v=>'<i style="width:'+100*v/4.3+'%"></i>').join('')+'</div><strong>'+vals[0].toFixed(2)+'<br><b>'+vals[1].toFixed(2)+'</b></strong></div>'
+ }).join('')
+ const names=['Forks per km','Vertical span','Charge (+)'],units=['',' m',' C']
+ const format=(v,i)=>Number(v).toFixed([2,0,3][i])+units[i]
+ $('gaps').innerHTML=values.map((r,i)=>{
+   const baseline=+r.grid_gap + +r.reduction
+   return item([names[i],format(baseline,i),format(r.grid_gap,i),'<b>'+(100*r.reduction/baseline).toFixed(1)+'%</b>'])
+ }).join('')
+ $('ranges').innerHTML=values.map((r,i)=>item([names[i],format(r.reduction,i),format(r.low,i)+' to '+format(r.high,i)])).join('')
+ $('take').textContent='Halving the step from 100 to 50 m still changes median height by '+(values[1].relative*100).toFixed(1)+'% and charge by '+(values[2].relative*100).toFixed(1)+'%. Both exceed the 10% target.'
+}
+function draw(t,n,metres){
+ const ctx=$('can'+n).getContext('2d')
+ ctx.setTransform(2,0,0,2,0,0);ctx.fillStyle='#080e15';ctx.fillRect(0,0,592,320)
+ function line(a,b,col,w){ctx.beginPath();ctx.lineWidth=w;ctx.lineCap='round';ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle=col;ctx.stroke()}
+ function dot(a,col,r){ctx.beginPath();ctx.arc(...a,r,0,2*Math.PI);ctx.fillStyle=col;ctx.fill()}
+ function text(msg,x,y){ctx.fillStyle='#a4bdd0';ctx.font='14px system-ui';ctx.fillText(msg,x,y)}
+ const rad=angle*Math.PI/180
+ const pts=t.xyz.map(([x,y,z])=>[296+.067*(x*Math.cos(rad)+y*Math.sin(rad)),160-.067*(z-6000)])
+ for(let k=4;k<=8;k++){const y=160-67*(k-6);line([55,y],[542,y],'#223342',1);text(k+' km',12,y+5)}
+ text(Math.round(angle)+'°',536,18)
+ let m=0,i=1,degree=pts.map(()=>0),lat=0
+ while(m<metres&&i<pts.length){
+   const p=t.parent[i]
+   if(degree[p]>=2)lat++
+   degree[p]++;degree[i]++
+   m+=Math.hypot(...t.xyz[i].map((v,k)=>v-t.xyz[p][k]))
+   line(pts[p],pts[i],'#8dcfff28',6);line(pts[p],pts[i],blue,1.9)
+   i++
+ }
+ for(let j=0;j<i;j++)if(degree[j]>=3)dot(pts[j],gold,2.8)
+ if(i>1){line(pts[t.parent[i-1]],pts[i-1],'white',2.35);dot(pts[i-1],'white',3.2)}
+ const z=t.xyz.slice(0,i).map(p=>p[2]),span=Math.max(...z)-Math.min(...z)
+ const forks=degree.filter(d=>d>=3).length
+ $('stat'+n).innerHTML='<b>'+forks+' forks</b><span>'+lat+' side branches</span><span>'+(span/1000).toFixed(2)+' km tall</span><span>'+(m/1000).toFixed(2)+' km total</span>'
+ if(metres===10000&&(t.sites!==forks||t.span!==span||t.laterals!==lat))throw Error('Inconsistent geometry')
+}
+function paint(){
+ const metres=+$('length').value*100
+ $('number').textContent=(metres/1000).toFixed(1)+' km target'
+ shown.forEach((t,i)=>draw(t,i,metres))
+}
+function rotate(c){
+ let held
+ function change(a){angle=(a%360+360)%360;paint()}
+ c.onpointerdown=e=>{held=[e.clientX,angle];c.setPointerCapture(e.pointerId)}
+ c.onpointermove=e=>{if(held)change(held[1]+(e.clientX-held[0])*.67)}
+ c.onlostpointercapture=()=>held=null
+ c.onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){change(angle+(e.key==='ArrowRight'?10:-10));e.preventDefault()}}
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent=$('length').value==='100'?'Replay':'Play'}
+function view(){
+ $('swap').textContent=sky?'Show growth':'Wallpaper view'
+ $('hint').innerHTML=sky?'Fixed camera · Same sky and exposure':'<span class="gold">Gold dots mark forks</span> · Drag to rotate both'
+ $('note').textContent='Seed '+shown[0].seed+' · '+(sky?'Both final shapes are drawn with Blood’s wallpaper code. Glow and brightness are illustrative.':'Each side stops at the first whole link reaching the distance target. White marks the last link. Speed is illustrative.')
+ document.querySelector('.controls').hidden=sky
+ shown.forEach((r,i)=>{$('can'+i).hidden=sky;$('img'+i).hidden=!sky})
+}
+function load(){
+ const deg=[null,0,22.5,45][+$('storm').value]
+ shown=examples.filter(r=>r.angle===deg&&r.h===+$('step').value)
+ if(shown.length!==2)throw Error('Missing example')
+ $('length').value=100;angle=23;stop()
+ $('panes').innerHTML=shown.map((r,i)=>'<figure><figcaption class="row">'+(i?'Distance rule':'Original rule')+'<small>'+(i?'Weighted by step length and field':'Weighted by field')+'</small></figcaption><canvas width="1184" height="640" id="can'+i+'" tabindex="0" aria-label="Rotate both trees"></canvas><img id="img'+i+'" hidden alt="Projection of the final tree" src="'+r.jpg+'"><div class="stats" id="stat'+i+'"></div></figure>').join('')
+ shown.forEach((r,i)=>rotate($('can'+i)));view();paint();figures()
+}
+$('step').onchange=load;$('storm').onchange=load
+$('swap').onclick=()=>{sky=!sky;$('length').value=100;stop();view();paint()}
+$('play').onclick=()=>{if(timer){stop();return}if($('length').value==='100')$('length').value=0;paint()
+ $('play').textContent='Pause';timer=setInterval(()=>{$('length').value=+$('length').value+1;paint();if($('length').value==='100')stop()},75)}
+$('length').oninput=()=>{stop();paint()}
+$('reset').onclick=()=>{angle=23;$('length').value=0;stop();paint()}
+load()
+</script></html>

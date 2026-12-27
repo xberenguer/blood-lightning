@@ -14,7 +14,7 @@ def elements(t,sources,radius=1.,ambient=0.):
     phi=analytic((.5*(start+end)).T,sources,ambient)[0]
     return np.c_[start,end,np.full(len(start),radius),phi]
 
-def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.):
+def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None):
     xyz=t.xyz
     assert len(np.unique(xyz,axis=0))==len(xyz)
     ends=(xyz[:,None,:]+DIR[None,:,:]*h).reshape(-1,3)
@@ -49,6 +49,7 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.):
         field=(v-bg[:n]-response[:n,:prev]@(q/K4))/lengths[:n]
         weights=possible[:n]*np.maximum(0,abs(field)-threshold)
         assert t.nodes[i,7]==np.count_nonzero(weights),(t.nodes[i,7],np.count_nonzero(weights))
+        if transform is not None:weights=transform(t,i,weights,lengths[:n])
         np.testing.assert_allclose(t.nodes[i,8],weights.sum(),atol=1e-8,rtol=1e-10)
         if i+1==len(xyz):
             assert not weights.any()

@@ -14,10 +14,11 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks and synthetic channel studies offline. To reproduce the three channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py` and `python -B wire_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. To reproduce the four channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py` and `python -B forks_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Branching by distance.html | forks-runs.csv, forks-summary.csv, forks-score.csv | Fork rates, height and positive charge across 768 runs and three orientations of the shifted storm |
 | Charge and branches.html | wire.csv, segment-study.csv, wire-frozen.csv | Exact tapered body, electrical resolution on identical branches and growth across grid sizes |
 | Growing a leader.html | leader-verify.csv, leader-sensitivity.csv, leader-radius.csv | Charge conservation, branch selection, resolution and charge representation |
 | Upward paths.html | leader-tilt.csv | Inclination in synthetic storms and six radio-mapped flashes |
@@ -25,6 +26,27 @@ The first command runs the analytical checks and synthetic channel studies offli
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## What changed when we varied side branching with distance?
+
+[Locked design](FORKS.md) · [Blood selection](src/forks.blood) · [Independent replay](forks_check.py) · [Run design](forks_study.py) · [Paired analysis](forks_score.py)
+
+The field model is unchanged. FRK1 distinguishes extending an end from growing a side branch at an existing internal point. When both are possible, a mixture of their length distributions targets one lateral event per kilometre in the main experiment. This distance is an assumed test value. Field strength above threshold still sets relative odds within each group. A side branch on a previous fork adds no new fork site. The [literature on negative leader development](https://doi.org/10.1029/2019JD031360) motivates distinguishing side growth from tip growth. We do not model the attachment dynamics in that paper.
+
+Result files encode the old rule as 0, the fixed 25% control as −1, and physical length trials as 500, 1000 and 2000 m. Each FRK1 step also records end and side weight sums, their conditional mean distances, probability of lateral growth and the number of active ends. The signed column uses the field at formation. A candidate absent from one group forces the other. We counted 1,801 forced end choices across the 768 runs and no forced side choices. All 768 reached the 10 km cutoff with growth still possible. The independent calculation matched all 315 checked decisions. Original SGM1 controls reproduce unchanged.
+
+The main comparison uses the median absolute difference between each seed's 200 m and 50 m outcomes. The first 32 seeds use aligned spheres. For a separate 16 seeds we move the upper region horizontally by 1 km and average over 0°, 22.5° and 45° before pairing. Confidence intervals cover the reduction in that difference and use 4,096 paired resamples. They describe simulation variability only.
+
+| Storm | Measure | Original gap | Distance rule | Reduction | 95% interval for reduction |
+|---|---|---:|---:|---:|---:|
+| Aligned | Forks/km | 3.047 | 0.293 | 90.4% | 2.698–2.926 forks/km |
+| Aligned | Vertical span | 1,300 m | 950 m | 26.9% | 125–550 m |
+| Aligned | Positive charge | 1.578 C | 1.261 C | 20.1% | 0.160–0.527 C |
+| Shifted | Forks/km | 3.052 | 0.306 | 90.0% | 2.556–2.944 forks/km |
+| Shifted | Vertical span | 1,450 m | 1,083 m | 25.3% | 92–550 m |
+| Shifted | Positive charge | 1.733 C | 1.347 C | 22.3% | 0.009–0.601 C |
+
+Both conditions met the joint improvement criterion. **Both failed the stability criterion.** With the new rule, halving 100 m to 50 m changed median fork rate, span and positive charge by 12.6%, 25.0% and 35.0% in the aligned case. In the shifted case the changes were 7.1%, 27.6% and 34.4%. The goal was under 10% for each. The aligned constant control still yielded 2.99, 1.48 and 0.70 forks/km at 50, 100 and 200 m. The angular grid permits only eight horizontal bearings. The 50 m grid still has very large local turns. Test persistence versus physical distance and rotational dependence separately before making physical claims. The simulated sky and width in the report illustrate the geometry and remain outside the measurements.
 
 ## What improved when the charge was spread along lines?
 
@@ -50,7 +72,7 @@ At 128 and 256 intervals the line method passed both 1% targets at all three rad
 
 **Fixed branches.** On 16 more synthetic trees, varying only charge resolution gave much smaller differences. Four versus eight elements per link changed positive charge by 0.248% and the probability distribution of the next link by 0.053% in median total variation. Worst values were 0.296% and 0.075% respectively. Four elements met the 1% goals. The identical random quantile still chose a different link on three trees because small shifts can cross a boundary between cumulative weights. Eight elements provide a numerical comparison only.
 
-Next test whether repeated opportunities for a fork at every grid node explain the growth failure. Separate the physical distance for advancing or splitting a leader from numerical spacing and compare orientations off the 26-direction grid. Freeze tests before choosing parameters. The six earlier radio paths remain descriptive. None of the sensitivity or agreement metrics are physical validation.
+The distance experiment above tests whether repeated opportunities for a fork at every grid node contribute to the growth failure. The six earlier radio paths remain descriptive. None of the sensitivity or agreement metrics are physical validation.
 
 ## Growing a channel in a prescribed field
 

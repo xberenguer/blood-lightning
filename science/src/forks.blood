@@ -1,0 +1,61 @@
+namespace storm
+
+// Modes: zero leaves the raw electric-field weights alone, -1 tests a
+// constant lateral probability, positive values specify spacing in metres.
+priv fn lateral_probability(spacing:f64,e:f64,s:f64,raw:f64) -> f64 {
+    if spacing==0.0 { raw } else if spacing<0.0 { 0.25 } else { e/(spacing+e-s) }
+}
+
+// Summarize the available ends and sides before sampling. On output each
+// group keeps its internal ratios and receives its requested total mass.
+pub fn select_fork(t:Tree,i:u64,choices:u64,sum:f64,last:u64,draw:f64,spacing:f64,
+                   degree:std.ffi.MutPtr<u64>,stats:std.ffi.MutPtr<f64>) -> bool needs { std.Unsafe } {
+    let ends=0.0f64
+    let sides=0.0f64
+    let elen=0.0f64
+    let slen=0.0f64
+    let active=0u64
+    for m in 0..(i+1) {
+        let side=degree.read_at(m)>=2
+        let available=false
+        for d in 0..26u64 {
+            let a=(26*m+d)*7
+            let len=t.links.read_at(a+3)
+            if len==0.0 { continue }
+            let w=t.links.read_at(a+6)
+            if w==0.0 { continue }
+            if side { sides+=w; slen+=w*len }
+            else { ends+=w; elen+=w*len; available=true }
+        }
+        if available { active+=1 }
+    }
+    let e=if ends>0.0 { elen/ends } else { 0.0 }
+    let s=if sides>0.0 { slen/sides } else { 0.0 }
+    let p=if sides==0.0 { 0.0 } else if ends==0.0 { 1.0 }
+          else { lateral_probability(spacing,e,s,sides/sum) }
+    stats.write_at(6*i,ends)
+    stats.write_at(6*i+1,sides)
+    stats.write_at(6*i+2,e)
+    stats.write_at(6*i+3,s)
+    stats.write_at(6*i+4,p)
+    stats.write_at(6*i+5,active.to_f64())
+    let total=sum
+    if spacing!=0.0 && ends>0.0 && sides>0.0 {
+        total=0.0
+        let end_weight=(1.0-p)/ends
+        let side_weight=p/sides
+        for j in 0..(last+1) {
+            let a=j*7
+            if t.links.read_at(a+3)==0.0 { continue }
+            let ratio=if degree.read_at(j/26)>=2 { side_weight } else { end_weight }
+            let weight=t.links.read_at(a+6)*ratio
+            t.links.write_at(a+6,weight)
+            total+=weight
+        }
+    }
+    if !draw_link(t,i,choices,total,last,draw) { return false }
+    let parent=t.sites.read_at((i+1)*9+4).to_u64()
+    degree.write_at(parent,degree.read_at(parent)+1)
+    degree.write_at(i+1,1)
+    true
+}

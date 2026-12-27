@@ -27,6 +27,9 @@ def check():
     run("segments_check.py")
     run("segments_study.py")
     run("frozen.py")
+    run("forks_check.py")
+    run("forks_study.py")
+    run("forks_score.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()

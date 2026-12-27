@@ -5,7 +5,8 @@ namespace storm
 priv struct Branches {
     t:Tree, wire:Wire, parts:u64, cache:std.ffi.MutPtr<f64>,
     cloud:std.ffi.MutPtr<f64>, count:u64, eps:f64, ambient:f64,
-    tmp:std.ffi.MutPtr<f64>, rhs:std.ffi.MutPtr<f64>
+    tmp:std.ffi.MutPtr<f64>, rhs:std.ffi.MutPtr<f64>,
+    audit:bool, spacing:f64, degree:std.ffi.MutPtr<u64>, stats:std.ffi.MutPtr<f64>
 }
 
 priv fn add_edge(b:Branches,i:u64) -> bool needs { Host,std.Unsafe } {
@@ -86,6 +87,7 @@ priv fn choose_segment(b:Branches,i:u64,threshold:f64,draw:f64) -> bool needs { 
         t.links.write_at(a+6,weight)
         if weight>0.0 { sum+=weight; choices+=1; last=j }
     }
+    if b.audit { return select_fork(t,i,choices,sum,last,draw,b.spacing,b.degree,b.stats) }
     draw_link(t,i,choices,sum,last,draw)
 }
 
@@ -118,20 +120,24 @@ priv fn discharge(b:Branches,tape:std.ffi.MutPtr<f64>,history:std.ffi.MutPtr<f64
 // SGM1 has the LDR1 header with an absolute radius in metres. Body starts
 // with the subdivision count. History has parts * (used - 1) * used / 2 entries.
 pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
-                       count:u64,ambient:f64) -> u8 needs { Host,std.Unsafe } {
+                       count:u64,ambient:f64,audit:bool) -> u8 needs { Host,std.Unsafe } {
     if count==0 || count>64 || n<2 || n>256 { return 2 }
     if !(h>=1.0 && h<=1000.0 && eps>=1.0e-14 && eps<=1.0) { return 2 }
     if !(threshold>=0.0 && threshold<=1.0e10 && radius>=1.0e-6) { return 2 }
-    let header=Host.alloc(1,8)
+    // FRK1 adds spacing after the subdivision count and returns six
+    // diagnostics for every node after the charge history.
+    let header=Host.alloc(2,8)
     if header==0 { return 4 }
     defer { Host.release(header) }
-    if !transfer(header,8,false) { return 2 }
+    if !transfer(header,if audit { 16u64 } else { 8u64 },false) { return 2 }
     let parts=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
     if parts!=1 && parts!=2 && parts!=4 { return 2 }
+    let spacing=std.ffi.MutPtr.from_raw<f64>(header).read_at(1)
+    if !(spacing==0.0 || spacing== -1.0 || (spacing>Host.root(3.0)*h && spacing<=1.0e8)) { return 2 }
     let cells=(n-1)*parts
     if cells>512 || radius*parts.to_f64()*4.0>h { return 2 }
     let words=5*count+3+n-1
-    let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells
+    let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells+7*n
     let base=Host.alloc(size,8)
     if base==0 { return 4 }
     defer { Host.release(base) }
@@ -154,8 +160,10 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     let wire=wire_space(cells,true,history.raw()+4*n*cells)
     let rhs=std.ffi.MutPtr.from_raw<f64>(wire.q.raw()+8*cells)
     let cache=std.ffi.MutPtr.from_raw<f64>(rhs.raw()+8*cells)
+    let degree=std.ffi.MutPtr.from_raw<u64>(cache.raw()+8*26*n*cells)
+    let stats=std.ffi.MutPtr.from_raw<f64>(degree.raw()+8*n)
     let tree=Tree { n,h,scale:radius,sites,factor:wire.lu,w:wire.ones,u:wire.bias,q:wire.q,links }
-    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs }
+    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs,audit,spacing,degree,stats }
     let used=discharge(model,tape,history,threshold)
     if used==0 { return 2 }
     let meta=std.ffi.MutPtr.from_raw<u64>(base)
@@ -163,5 +171,6 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     meta.write_at(1,if used<n { 0u64 } else { 1u64 })
     if !transfer(base,16,true) || !transfer(sites.raw(),used*9*8,true) { return 5 }
     if !transfer(history.raw(),used*(used-1)*4*parts,true) { return 5 }
+    if audit && !transfer(stats.raw(),48*used,true) { return 5 }
     0
 }

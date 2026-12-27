@@ -47,7 +47,7 @@ pub fn main() -> u8 {
 ''')
     return program['compile_in'](work)
 
-def render(exe,tree):
+def render(exe,tree,scale="960:624",quality=3):
     azimuth=np.deg2rad(23.)
     x,y,z=tree.xyz.T
     coords=np.column_stack((255.5+(x*np.cos(azimuth)+y*np.sin(azimuth))/18,118.5-(z-6000)/25.2))
@@ -57,7 +57,7 @@ def render(exe,tree):
     assert len(blob)<=4096
     plane=sp.check_output([exe],input=blob,timeout=15)
     assert len(plane)==2560*1664*4
-    img=sp.check_output(['ffmpeg','-v','error','-nostdin','-threads','1','-filter_threads','1','-pix_fmt','rgba','-video_size','2560x1664','-f','rawvideo','-i','pipe:0','-vf','scale=960:624:flags=lanczos','-frames:v','1','-threads','1','-q:v','3','-f','mjpeg','-'],input=plane)
+    img=sp.check_output(['ffmpeg','-v','error','-nostdin','-threads','1','-filter_threads','1','-pix_fmt','rgba','-video_size','2560x1664','-f','rawvideo','-i','pipe:0','-vf',f'scale={scale}:flags=lanczos','-frames:v','1','-threads','1','-q:v',str(quality),'-f','mjpeg','-'],input=plane)
     return img
 if __name__=='__main__':
     with tempfile.TemporaryDirectory()as tmp:

@@ -4,6 +4,7 @@ import struct,subprocess
 import numpy as np
 from leader import Tree,request,HEADER,META,EXE
 MODE=int.from_bytes(b'SGM1','little')
+FORKS=int.from_bytes(b'FRK1','little')
 
 @dataclass(frozen=True)
 class SegmentTree(Tree):
@@ -13,10 +14,18 @@ class SegmentTree(Tree):
         i=n-1
         return self.history[i*(i-1)//2*self.parts:i*(i+1)//2*self.parts]
 
-def pack(parts=2,radius=1.,**kwargs):
+@dataclass(frozen=True)
+class ForkTree(SegmentTree):
+    # Weighted sums, mean lengths (end and side), side probability, active ends.
+    stats:np.ndarray
+    spacing:float
+
+def pack(parts=2,radius=1.,spacing=None,**kwargs):
     data=request(scale=radius,**kwargs)
     args=HEADER.unpack_from(data)
-    return HEADER.pack(MODE,*args[1:])+struct.pack('<Q',parts)+data[HEADER.size:]
+    mode=MODE if spacing is None else FORKS
+    options=struct.pack('<Q',parts) if spacing is None else struct.pack('<Qd',parts,spacing)
+    return HEADER.pack(mode,*args[1:])+options+data[HEADER.size:]
 
 def execute(payload):
     p=subprocess.run([EXE],input=payload,stdout=subprocess.PIPE,timeout=45)
@@ -29,9 +38,14 @@ def execute(payload):
     if not 1<=n<=HEADER.unpack_from(payload)[1] or stop!=int(n==HEADER.unpack_from(payload)[1]):
         raise ArithmeticError('Unexpected stop')
     a=np.frombuffer(p.stdout,'<f8',offset=META.size)
-    if len(a)!=n*9+n*(n-1)//2*parts or not np.isfinite(a).all():
+    audit=HEADER.unpack_from(payload)[0]==FORKS
+    end=n*9+n*(n-1)//2*parts
+    if len(a)!=end+6*n*audit or not np.isfinite(a).all():
         raise ArithmeticError('Incorrect segment data')
-    return SegmentTree(a[:9*n].reshape(n,9),a[9*n:],bool(stop),parts)
+    tree=(a[:9*n].reshape(n,9),a[9*n:end],bool(stop),parts)
+    if audit:
+        return ForkTree(*tree,a[end:].reshape(n,6),struct.unpack_from('<d',payload,HEADER.size+8)[0])
+    return SegmentTree(*tree)
 
 def grow(**kwargs):
     return execute(pack(**kwargs))
