@@ -4,7 +4,7 @@ Package {
     toolchain: "0.0.22"
     src: "src"
     ffi: Ffi {
-        symbols: ["read", "write", "calloc", "free", "expm1", "exp"]
+        symbols: ["read", "write", "calloc", "free", "expm1", "exp", "pow"]
         linux: Link { libs: ["c", "m"] }
     }
 }

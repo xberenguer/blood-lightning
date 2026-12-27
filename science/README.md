@@ -71,3 +71,17 @@ Frame 407 maximized the positive sum of 8-bit luma changes from frame zero over 
 
 - Michael Stock, Eric Bruning, Kristin Calhoun, Edward Mansell, Vanna Chmielewski, Jacquelyn Ringhausen, Sean Waugh and Stephanie Weiss. [Balloon-borne Electric Field Meter](https://doi.org/10.5281/zenodo.17048214), 2025, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). TELEX flight 41 merged CSV, filtered and split into altitude bands. [Instrument and tilt analysis](https://doi.org/10.1175/JTECH-D-25-0015.1).
 - Toma Oregel-Chaumont, Antonio Šunjerga, Jérôme Kasparian, Marcos Rubinstein and Farhad Rachidi. [Mt. Säntis upward positive flash](https://doi.org/10.5281/zenodo.14035777). The excerpts, camera frames and adaptations in these reports retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changes include unit conversion, clipping time windows, averages, descriptive statistics, plotted comparisons and slower playback. [Published analysis](https://doi.org/10.1029/2024JD042754).
+
+## Current model extension
+
+[Heidler verification](HEIDLER.md) implements the published sum of Heidler functions and analytic derivative in Blood. Its six-term example checks the implementation independently of field recordings. See heidler.csv and reference-pulse.csv in out/.
+
+[Three new flashes](HOLDOUT.md) uses a single fitted Heidler term, the first Blood pulse and three simple controls. Run the following from science/ to re-extract the retained windows. Only download if needed. The three selected compressed members total about 272 MB. Unpacking needs a temporary 240 MB per member, one at a time. This requires bsdtar and a RAR-compatible decoder. The recorded run used UnRAR 7.30.
+
+```sh
+python -B archive2016.py out/2016
+python -B holdout.py out/2016 --extract
+python -B comparison.py
+```
+
+For the existing saved data use holdout.py with the directory containing the three .window files and omit --extract. Directory paths can differ between a restored archive and the original worktree. Rebuilding the HTML does not require downloading the entire archive.

@@ -1,0 +1,87 @@
+namespace wave
+
+// Sum of Heidler terms with independent onset times. SI input.
+// The correction factor follows Gamerota et al. 2012, equation 1.
+// A scale parameter does not necessarily equal the resulting peak.
+@derive(Copy)
+pub struct Sample { amperes:f64, rate:f64 }
+
+pub fn sample(rows:std.ffi.MutPtr<f64>, count:u64, time:f64) -> Sample needs { Host,std.Unsafe } {
+    let amperes:f64=0.0
+    let rate:f64=0.0
+    for k in 0..count {
+        let j=k*5
+        let elapsed=time-rows.read_at(j)
+        if elapsed<=0.0 { continue }
+        let a=rows.read_at(j+1)
+        let n=rows.read_at(j+2)
+        let rise=rows.read_at(j+3)
+        let decay=rows.read_at(j+4)
+        let x=elapsed/rise
+        let early=x<=1.0
+        // Both powers are <= 1. Keep a separate copy of the complement
+        // so the derivative is well conditioned when the front saturates.
+        let w=Host.power(if early { x } else { 1.0/x },n)
+        let d=1.0/(1.0+w)
+        let front=if early { w*d } else { d }
+        let slope=if early { (n/rise)*Host.power(x,n-1.0)*d*d } else { (n/elapsed)*w*d*d }
+        let factor=a*Host.exponential(-elapsed/decay)
+        amperes+=factor*front
+        rate+=factor*(slope-front/decay)
+    }
+    Sample { amperes,rate }
+}
+
+// Header words are marker, sample count, term count, first time, dt and
+// three reserved zeroes. Each term holds onset, I0, n, rise and decay.
+// The result has rows (I, dI/dt, integral I dt, integral I² dt).
+pub fn multi(header:u64) -> u8 needs { Host,std.Unsafe } {
+    let words=std.ffi.MutPtr.from_raw<u64>(header)
+    let a=std.ffi.MutPtr.from_raw<f64>(header)
+    let n=words.read_at(1)
+    let k=words.read_at(2)
+    let start=a.read_at(3)
+    let dt=a.read_at(4)
+    if n<1 || n>1000000 || k<1 || k>64 { return 2 }
+    if !(std.f64.abs(start)<=1000.0 && dt>=1.0e-15 && dt<=1.0) { return 2 }
+    for pos in 5..8u64 { if words.read_at(pos)!=0 { return 2 } }
+    let data=Host.alloc(k,40)
+    if data==0 { return 4 }
+    defer { Host.release(data) }
+    if !transfer(data,k*40,false) { return 2 }
+    let rows=std.ffi.MutPtr.from_raw<f64>(data)
+    for p in 0..k {
+        let j=5*p
+        let t=rows.read_at(j)
+        let scale=rows.read_at(j+1)
+        let power=rows.read_at(j+2)
+        let rise=rows.read_at(j+3)
+        let decay=rows.read_at(j+4)
+        if !(std.f64.abs(t)<=1000.0 && std.f64.abs(scale)<=1.0e10) { return 2 }
+        if !(power>=2.0 && power<=256.0 && rise>=1.0e-15 && rise<=decay && decay<=1000.0) { return 2 }
+        let exponent=(rise/decay)*Host.power(power*decay/rise,1.0/power)
+        rows.write_at(j+1,scale*Host.exponential(exponent))
+    }
+    let mem=Host.alloc(n,32)
+    if mem==0 { return 4 }
+    defer { Host.release(mem) }
+    let out=std.ffi.MutPtr.from_raw<f64>(mem)
+    let q:f64=0.0
+    let action:f64=0.0
+    let previous:f64=0.0
+    for i in 0..n {
+        let s=sample(rows,k,start+i.to_f64()*dt)
+        let y=s.amperes
+        if i>0 {
+            q+=dt*0.5*(previous+y)
+            action+=dt*0.5*(previous*previous+y*y)
+        }
+        previous=y
+        out.write_at(4*i,y)
+        out.write_at(4*i+1,s.rate)
+        out.write_at(4*i+2,q)
+        out.write_at(4*i+3,action)
+    }
+    if !transfer(mem,n*32,true) { return 5 }
+    0
+}

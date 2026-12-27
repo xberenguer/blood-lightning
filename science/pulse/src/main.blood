@@ -3,6 +3,7 @@ namespace wave
 pub extern service Host {
     fn minus_one(x:f64) -> f64 = "expm1"
     fn exponential(x:f64) -> f64 = "exp"
+    fn power(x:f64,y:f64) -> f64 = "pow"
     fn alloc(count:u64,size:u64) -> u64 = "calloc"
     fn release(addr:u64) = "free"
     fn input(fd:i32,p:u64,n:u64) -> i64 = "read"
@@ -20,7 +21,7 @@ pub fn current(p:Pulse, t:f64) -> f64 needs { Host } {
     p.base+p.scale*a*a*Host.exponential(-s/p.decay)
 }
 
-priv fn transfer(p:u64,n:u64,send:bool) -> bool needs { Host } {
+pub fn transfer(p:u64,n:u64,send:bool) -> bool needs { Host } {
     let pos=0u64
     while pos<n {
         let k=if send { Host.output(1,p+pos,n-pos) } else { Host.input(0,p+pos,n-pos) }
@@ -37,6 +38,7 @@ pub fn main() -> u8 {
         defer { Host.release(header) }
         if !transfer(header,64,false) { return 2 }
         let n=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
+        if n==20261226 { return multi(header) }
         if n<1 || n>1000000 { return 2 }
         let a=std.ffi.MutPtr.from_raw<f64>(header+8)
         let t=a.read_at(0)
