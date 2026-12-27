@@ -21,6 +21,11 @@ pub extern service Gtk {
     fn unref(object:u64) = "g_object_unref"
     fn supported() -> i32 = "gtk_layer_is_supported"
     fn layer_init(w:u64) = "gtk_layer_init_for_window"
+    fn display() -> u64 = "gdk_display_get_default"
+    fn outputs(display:u64) -> u64 = "gdk_display_get_monitors"
+    fn count(outputs:u64) -> u32 = "g_list_model_get_n_items"
+    fn item(outputs:u64,index:u32) -> u64 = "g_list_model_get_item"
+    fn target(win:u64,monitor:u64) = "gtk_layer_set_monitor"
     fn layer_name(w:u64,name:std.ffi.CStr) = "gtk_layer_set_namespace"
     fn layer_level(w:u64,n:i32) = "gtk_layer_set_layer"
     fn layer_edge(w:u64,n:i32,v:i32) = "gtk_layer_set_anchor"
@@ -33,26 +38,21 @@ pub extern service Gtk {
     fn release_region(r:u64) = "cairo_region_destroy"
 }
 
-priv fn present_frame(pic:u64,c:Canvas,a:ArtData,tick:u64,flash:Cue) needs { Sys, Gtk, std.Unsafe } {
-    // Hand the finished buffer to GTK. No extra framebuffer copy.
-    let pixels = std.ffi.MutPtr.from_raw<u32>(Sys.alloc(WIDTH*HEIGHT*4))
-    draw(c,a,tick,flash,pixels)
-    let bytes = Gtk.bytes(pixels.raw(),WIDTH*HEIGHT*4)
-    let tex = Gtk.texture(2560,1664,2,bytes,WIDTH*4)
-    Gtk.paint(pic,tex)
-    Gtk.unref(tex)
-    Gtk.release_bytes(bytes)
-}
+// One surface per output. Keep a reference to the monitor until its
+// window goes away so replacing a display at the same index is visible.
+@derive(Copy)
+priv struct Panel { win:u64, pic:u64, monitor:u64 }
 
-pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std.Unsafe } {
-    if Gtk.init()==0 { warn(b"No display.\n"); return 1 }
-    if background && Gtk.supported()==0 { warn(b"Wayland layer shell required.\n"); return 1 }
+@derive(Copy)
+priv struct Screens { outputs:u64, count:u64, panels:std.ffi.MutPtr<Panel> }
+
+priv fn open_panel(monitor:u64) -> Panel needs { Gtk } {
     let win = Gtk.create()
-    defer { Gtk.destroy(win) }
     Gtk.title(win,c"Blood Lightning")
     Gtk.hide_close(win,1)
-    if background {
+    if monitor!=0 {
         Gtk.layer_init(win)
+        Gtk.target(win,monitor)
         Gtk.layer_name(win,c"blood-lightning")
         Gtk.layer_level(win,1)
         Gtk.no_focus(win,0)
@@ -64,25 +64,74 @@ pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std
     let pic = Gtk.picture()
     Gtk.fit(pic,2)
     Gtk.child(win,pic)
-    let ordinal:u64 = 0
-    let storm = next_event(event_seed(a.seed,ordinal),0,true,0,0)
-    prepare(a,storm)
-    present_frame(pic,c,a,0,event_cue(storm,0))
-    if background {
+    if monitor!=0 {
         Gtk.realize(win)
         let empty = Gtk.empty_area()
         Gtk.input(Gtk.surface(win),empty)
         Gtk.release_region(empty)
     }
     Gtk.present(win)
+    Panel { win,pic,monitor }
+}
+
+priv fn close_panel(panel:Panel) needs { Gtk } {
+    Gtk.destroy(panel.win)
+    if panel.monitor!=0 { Gtk.unref(panel.monitor) }
+}
+
+priv fn close_panels(s:Screens) needs { Sys,Gtk,std.Unsafe } {
+    for i in 0..s.count { close_panel(s.panels.read_at(i)) }
+    Sys.free(s.panels.raw())
+}
+
+priv fn present_frame(mut s:Screens,c:Canvas,a:ArtData,tick:u64,flash:Cue) needs { Sys, Gtk, std.Unsafe } {
+    // GTK refreshes the monitor list in the main loop. A preview has
+    // one ordinary window and no output list. A sleeping laptop may
+    // temporarily have no active outputs.
+    let n=if s.outputs==0 { 1u64 } else { Gtk.count(s.outputs).to_u64() }
+    if n!=s.count {
+        close_panels(s)
+        s.panels=std.ffi.MutPtr.from_raw<Panel>(Sys.alloc(24*n))
+        s.count=n
+    }
+    if n==0 { return }
+    // Draw once. Every picture holds the same immutable texture.
+    let pixels = std.ffi.MutPtr.from_raw<u32>(Sys.alloc(WIDTH*HEIGHT*4))
+    draw(c,a,tick,flash,pixels)
+    let bytes = Gtk.bytes(pixels.raw(),WIDTH*HEIGHT*4)
+    let tex = Gtk.texture(2560,1664,2,bytes,WIDTH*4)
+    for i in 0..n {
+        let monitor=if s.outputs==0 { 0u64 } else { Gtk.item(s.outputs,i.to_u32()) }
+        let panel=s.panels.read_at(i)
+        if panel.win==0 || panel.monitor!=monitor {
+            if panel.win!=0 { close_panel(panel) }
+            panel=open_panel(monitor)
+            s.panels.write_at(i,panel)
+        } else if monitor!=0 { Gtk.unref(monitor) }
+        Gtk.paint(panel.pic,tex)
+    }
+    Gtk.unref(tex)
+    Gtk.release_bytes(bytes)
+}
+
+pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std.Unsafe } {
+    if Gtk.init()==0 { warn(b"No display.\n"); return 1 }
+    if background && Gtk.supported()==0 { warn(b"Wayland layer shell required.\n"); return 1 }
+    let outputs=if background { Gtk.outputs(Gtk.display()) } else { 0u64 }
+    let screens=Screens { outputs,count:0,panels:std.ffi.MutPtr.from_raw<Panel>(0) }
+    defer { close_panels(screens) }
+    let ordinal:u64 = 0
+    let storm = next_event(event_seed(a.seed,ordinal),0,true,0,0)
+    prepare(a,storm)
+    present_frame(mut screens,c,a,0,event_cue(storm,0))
     let k = keyboard(background)
     defer { restore(k) }
     let begin = Sys.now()
     let next:u64 = 0
     let page:u64 = 0
-    while Gtk.visible(win)!=0 {
+    while !stopping() {
         for _ in 0..16u64 { if Gtk.iterate(0,0)==0 { break } }
-        if stopping() || Gtk.visible(win)==0 { break }
+        if !background && Gtk.visible(screens.panels.read_at(0).win)==0 { break }
         let elapsed = Sys.now()-begin
         if elapsed<next {
             Sys.sleep(std.num.min(16000,next-elapsed))
@@ -108,7 +157,7 @@ pub fn play(a:ArtData,c:Canvas,background:bool) -> u8 needs { Sys, Gtk, Bus, std
             page+=1
         }
         let flash = event_cue(storm,tick)
-        if frame!=0 { present_frame(pic,c,a,tick,flash) }
+        if frame!=0 { present_frame(mut screens,c,a,tick,flash) }
         if !sync(mut k,flash.keys) {
             warn(b"Keyboard write failed. Stopping.\n")
             return 1

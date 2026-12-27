@@ -7,8 +7,10 @@ ROOT = Path(__file__).resolve().parent
 COMPILER = os.environ.get("BLOOD") or shutil.which("blood") or str(Path.home()/".local/share/blood-lightning-tools/bin/blood")
 
 def stage(work):
+    from tools.pack_sky import pack_sky
     shutil.copytree(ROOT/'src',work/'src')
     shutil.copyfile(ROOT/'package.blood',work/'package.blood')
+    pack_sky(work/'src')
 
 
 def compile_in(work, verify=False):

@@ -49,7 +49,7 @@ test "fresh leaders stay in bounds and have a lit core" {
             let _ = Sys.clear(b.raw(),0,CELLS)
             g.write_at(CELLS,17)
             b.write_at(CELLS,27)
-            discharge(g,b,299*123789129113u64+n,0,223)
+            let _=discharge(g,b,299*123789129113u64+n,0,223)
             let peak:u8 = 0
             let scatter:u8 = 0
             for j in 0..CELLS {
@@ -119,16 +119,33 @@ test "the same seed repeats the same core while independent seeds change it" {
         for i in 0..32u64 {
             let seed=event_seed(45690,i)
             let _=Sys.clear(p.raw(),0,CELLS)
-            discharge(g,p,seed,0,213)
+            let _=discharge(g,p,seed,0,213)
             for j in 0..2u64 {
                 let _=Sys.clear(q.raw(),0,CELLS)
-                discharge(g,q,if j==0 { seed } else { event_seed(seed,5) },0,213)
+                let _=discharge(g,q,if j==0 { seed } else { event_seed(seed,5) },0,213)
                 let different=0u64
                 for k in 0..CELLS {
                     if (p.read_at(k)>90)!=(q.read_at(k)>90) { different+=1 }
                 }
                 if j==0 { assert different==0 } else { assert different>0 }
             }
+        }
+    }
+}
+
+test "a mostly hidden strike is resampled before the first pulse" {
+    provide { Sys,std.Unsafe } {
+        let a=open_sky(673317)
+        defer { close_sky(a) }
+        for seed in [event_seed(673317,10172),event_seed(20913,6774)] {
+            let e=next_event(seed,0,true,0,0)
+            e.seed=seed
+            e.visible=true
+            e.multiple=false
+            prepare(a,e)
+            let lit=0u64
+            for j in 0..CELLS { if a.bolt.read_at(j)>30 { lit+=1 } }
+            assert lit>=100
         }
     }
 }

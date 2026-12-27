@@ -42,16 +42,23 @@ priv fn grow(p:std.ffi.MutPtr<Knot>,a:Knot,b:Knot,arched:bool,mut s:u64) -> u64 
         while i<n {
             let u=p.read_at(i)
             let v=p.read_at(i+step)
-            let shift=scatter(mut s)*statistic(at)*0.00193
-            let x=(u.x+v.x)*0.5+(v.y-u.y)*1.32*shift
-            let y=(u.y+v.y)*0.5-(v.x-u.x)*0.758*shift
+            let shift=scatter(mut s)*statistic(at)*(if band==1 || band==2 { 0.00239 } else { 0.00174 })
+            // Unequal subdivisions avoid a regular sawtooth along thin leaders.
+            let f=0.5+0.075*scatter(mut s)
+            let x=u.x+(v.x-u.x)*f+(v.y-u.y)*1.32*shift
+            let y=u.y+(v.y-u.y)*f-(v.x-u.x)*0.758*shift
             if arched && step==n {
+                // Turn the long in-cloud leader across its chord so the
+                // two sides of an arch do not fold back over one another.
                 let sign=if y<118.5 { 1.0 } else { -1.0 }
-                y+=sign*(70.0+85.0*random01(mut s))
+                let bump=sign*(66.0+86.0*random01(mut s))
+                let offset=bump/Sys.root(dx*dx+dy*dy)
+                x=std.num.clamp(x-(if dx<0.0 { -dy } else { dy })*offset*1.32,8.0,503.0)
+                y+=std.f32.abs(dx)*offset
             }
             // Keep the trunk connected. Dimming the side channels makes
             // branches end gradually even when their parent stays hot.
-            let amp=std.num.clamp(0.5*(u.amp+v.amp)+scatter(mut s)*statistic(at+1)*0.005,0.06,1.0)
+            let amp=std.num.clamp(0.5*(u.amp+v.amp)+scatter(mut s)*statistic(at+1)*0.006,0.06,1.0)
             let r=std.num.clamp(0.5*(u.r+v.r)+scatter(mut s)*statistic(at+2)*0.013,0.55,3.8)
             p.write_at(i+step/2,Knot { x,y,amp,r })
             i+=step
@@ -89,7 +96,7 @@ priv fn trace_path(dst:std.ffi.MutPtr<u8>,buf:std.ffi.MutPtr<Knot>,n:u64,width:f
                 for u in x0..x1 {
                     let dx = x-u.to_f32()
                     let a = (dy*dy+dx*dx)*inv
-                    let z = 172.0*power/(1.0+a*(0.32+0.58*a))
+                    let z = 172.0*power/(1.0+a*(0.42+0.44*a*a))
                     let at = v*COLS+u
                     dst.write_at(at,std.num.max(dst.read_at(at),std.num.min(170.0,z).to_u8()))
                 }
@@ -119,36 +126,72 @@ priv fn fork(dst:std.ffi.MutPtr<u8>,parent:std.ffi.MutPtr<Knot>,n:u64,
     let q=parent.read_at(j+h)
     let root=parent.read_at(j)
     let side=if random01(mut s)<0.5 { 1.0 } else { -1.0 }
-    let along=0.76+scatter(mut s)*0.94
+    let along=0.77+scatter(mut s)*0.60
     let dx=(q.x-p.x)
     let dy=(q.y-p.y)*1.32
     let u=dx*along+dy*side
     let v=dy*along-dx*side
     let factor=size/Sys.root(std.num.max(0.01,u*u+v*v))
-    let a=Knot { x:root.x,y:root.y,amp:std.num.max(0.56,root.amp*0.93),r:root.r*1.03 }
+    let a=Knot { x:root.x,y:root.y,amp:std.num.max(0.56,root.amp*0.98),r:root.r*0.90 }
     let b=Knot { x:root.x+factor*u,y:root.y+factor*v*0.758,
-                 amp:a.amp*(0.12+random01(mut s)*0.57),r:std.num.max(0.6,a.r*0.67) }
+                 amp:a.amp*(0.12+random01(mut s)*0.57),r:std.num.max(0.6,a.r*0.76) }
     let m=grow(child,a,b,false,mut s)
-    trace_path(dst,child,m,0.89)
+    // Once a fork emerges from its parent it will usually fade before
+    // hitting a bright channel again. Some crossings survive projection.
+    if random01(mut s)<0.975 {
+        let free=false
+        for k in 1..m {
+            let q=child.read_at(k)
+            if q.x<0.0 || q.y<0.0 || q.x>=512.0 || q.y>=238.0 { continue }
+            let light=dst.read_at(q.y.to_u64()*COLS+q.x.to_u64())
+            if light<6 { free=true }
+            if free && light>8 {
+                m=if k>5 { k-4 } else { 2u64 }
+                break
+            }
+        }
+    }
+    // Some leaders emerge from inside the cloud, leaving a gap at the root.
+    if m>7 && random01(mut s)<0.27 {
+        let cut=(m.to_f32()*(0.17+0.35*random01(mut s))).to_u64()
+        for j in 0..cut {
+            let p=child.read_at(j)
+            p.amp=0.0
+            child.write_at(j,p)
+        }
+    }
+    trace_path(dst,child,m,0.97)
     m
 }
 
-pub fn discharge(glow:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,stage:u64,peak:u16) needs { Sys,std.Unsafe } {
+pub fn discharge(glow:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,stage:u64,peak:u16) -> u64 needs { Sys,std.Unsafe } {
     let s=event_seed(seed,81)
     let draw=random01(mut s)*256.0
     let kind=0u64
     while kind<4 && draw>=statistic(kind) { kind+=1 }
     let i=4+15*kind
-    let width=std.num.max(7.0,sample_stat(mut s,i)*1.65-21.0)
-    let height=std.num.clamp(sample_stat(mut s,i+3)*1.45-24.0,std.num.max(6.0,43.0-width),237.0)
+    let width=std.num.max(7.0,sample_stat(mut s,i)*1.74-19.0)
+    let span=sample_stat(mut s,i+3)*1.50-5.0
+    let height=std.num.clamp(span-0.36*std.num.max(span-175.0,0.0),std.num.max(12.0,49.0-width),237.0)
     let energy=std.num.clamp(sample_stat(mut s,i+6)/170.0,0.5,0.98)
-    let radius=std.num.max(0.94,sample_stat(mut s,i+9)/40.0-0.20)
-    let branches=std.num.max(0.0,sample_stat(mut s,i+12)-0.4).to_u64()
-    let x=16.0+random01(mut s)*(479.0-width)
+    let raw=sample_stat(mut s,i+9)/41.0
+    let radius=std.num.max(1.42,raw-0.225+0.37*std.num.max(0.0,raw-2.75))
+    // Long leaders sustain more offshoots. The broadest top-entry
+    // channels tend to carry more branches than narrow vertical ones.
+    let extent=if kind==0 { 237.0 } else { height }
+    let stretch=std.num.clamp((extent-139.0)/128.0,-0.90,0.75)
+    width*=1.0+stretch*0.25
+    let spread=if kind<2 { (width-125.0)/200.0 } else { stretch*0.62 }
+    let branches=std.num.max(0.0,sample_stat(mut s,i+12)-0.85+spread*5.4+(radius-1.9)*1.2).to_u64()
+    let margin=std.num.min(27.0,width*0.36)
+    let x=random01(mut s)*(511.0-width+2.0*margin)-margin
     let flip=random01(mut s)<0.5
     let y=random01(mut s)*(237.0-height)
+    let depth=event_seed(seed,921)
+    let ground=kind>=3 && random01(mut depth)<0.34
+    if ground { y=237.0-height }
     let start=if kind<2 { -4.0 } else if kind==2 { 237.0-height } else { y }
-    let end=if kind==0 || kind==2 { 241.0 } else if kind==1 { height } else { y+height }
+    let end=if kind==0 || kind==2 || ground { 241.0 } else if kind==1 { height } else { y+height }
     let a=Knot { x:if flip { x+width } else { x },y:start,
                 amp:energy*(if kind<2 { 1.0 } else { 0.55 }),r:radius }
     let b=Knot { x:if flip { x } else { x+width },y:end,
@@ -160,8 +203,18 @@ pub fn discharge(glow:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,stage:
     let n=grow(trunk,a,b,kind==4,mut s)
     // In a cloud, a section can disappear behind the foreground. Use
     // a soft interval along the channel so it stays put across stages.
-    let center=random01(mut s)
-    let veil=if random01(mut s)<0.42 { 0.98 } else { 0.0 }
+    let cover=random01(mut depth)
+    let gaps=(cover*cover*cover*3.25+random01(mut depth)).to_u64()
+    for k in 0..gaps {
+        let center=0.08+0.84*random01(mut depth)
+        let scale=0.013+0.05*random01(mut depth)
+        for j in 0..(n+1) {
+            let p=trunk.read_at(j)
+            let d=(j.to_f32()/n.to_f32()-center)/scale
+            p.amp*=std.num.max(0.0,1.0-1.26/(1.0+d*d*d*d))
+            trunk.write_at(j,p)
+        }
+    }
     // A return stroke reuses the channel. Only its illumination and
     // subsidiary leaders change during the six-stage pulse.
     let power=event_seed(seed,stage+201)
@@ -170,36 +223,41 @@ pub fn discharge(glow:std.ffi.MutPtr<u8>,bolt:std.ffi.MutPtr<u8>,seed:u64,stage:
         let p=trunk.read_at(j)
         let t=j.to_f32()/n.to_f32()
         let core=4.0*t*(1.0-t)
-        p.amp=std.num.clamp(p.amp*gain+core*(0.27+(energy-0.72)*0.16),0.07,1.0)
-        let distance=(t-center)*10.0
-        p.amp*=1.0-veil/(1.0+distance*distance*distance*distance)
+        p.amp=std.num.clamp(p.amp*(gain+core*0.37),0.0,1.0)
         trunk.write_at(j,p)
     }
-    trace_path(bolt,trunk,n,0.854)
+    trace_path(bolt,trunk,n,0.985)
     let m=0u64
     for j in 0..branches {
-        let size=reach(mut power)*(0.68+0.067*branches.to_f32())
-        if m>8 && random01(mut power)<0.36 {
+        let size=reach(mut power)*(0.65+0.072*branches.to_f32()+stretch*0.20)
+        if m>8 && random01(mut power)<0.28 {
             m=fork(bolt,child,m,child,size*0.57,mut power)
         } else {
             m=fork(bolt,trunk,n,child,size,mut power)
         }
     }
-    expose(bolt,seed)
+    let area=expose(bolt,seed)
     illuminate(glow,bolt,seed,peak)
+    area
 }
 
 // In the reference the median bright core covers 44% of the trace.
 // Its hottest region covers about 23% of the core. Sample these two
 // proportions independently. Build one monotone tone curve per flash.
-priv fn expose(bolt:std.ffi.MutPtr<u8>,seed:u64) needs { Sys,std.Unsafe } {
+priv fn expose(bolt:std.ffi.MutPtr<u8>,seed:u64) -> u64 needs { Sys,std.Unsafe } {
     let hist=std.ffi.MutPtr.from_raw<u64>(Sys.alloc(171*8))
     defer { Sys.free(hist.raw()) }
     let s=event_seed(seed,143)
-    let core=std.num.clamp(0.450+0.18*scatter(mut s),0.19,0.74)
+    let core=std.num.clamp(0.442+0.21*scatter(mut s),0.19,0.74)
     let hot=core*std.num.clamp(0.232+0.061*scatter(mut s),0.09,0.51)
+    let grain=0.040+random01(mut s)*0.19
     for j in 0..CELLS {
         let u=bolt.read_at(j).to_u64()
+        if u>0 {
+            let level=u.to_f32()*(1.0+grain*(random01(mut s)-0.5))
+            u=std.num.clamp(level-1.0,0.0,170.0).to_u64()
+            bolt.write_at(j,u.to_u8())
+        }
         if u>0 { hist.write_at(u,hist.read_at(u)+1) }
     }
     let total=1u64
@@ -210,8 +268,14 @@ priv fn expose(bolt:std.ffi.MutPtr<u8>,seed:u64) needs { Sys,std.Unsafe } {
         let count=hist.read_at(i)
         let t=(rank.to_f32()+0.5*count.to_f32())/total.to_f32()
         let tone=if t<hot { 170.0-20.0*t/hot }
-            else if t<core { 150.0-60.0*(t-hot)/(core-hot) }
-            else { 90.0-60.0*(t-core)/(1.0-core) }
+            else if t<core {
+                let f=(t-hot)/(core-hot)
+                150.0-60.0*f*(1.42-0.42*f)
+            }
+            else {
+                let f=(t-core)/(1.0-core)
+                90.0-60.0*f*(1.42-0.42*f)
+            }
         hist.write_at(i,if rank==0 { 170u64 } else { (tone+0.5).to_u64() })
         rank+=count
     }
@@ -219,4 +283,5 @@ priv fn expose(bolt:std.ffi.MutPtr<u8>,seed:u64) needs { Sys,std.Unsafe } {
         let v=bolt.read_at(j)
         if v>30 { bolt.write_at(j,hist.read_at(v.to_u64()).to_u8()) }
     }
+    total-1
 }

@@ -2,6 +2,8 @@
 
 Blood grows a fresh lightning channel for every visible strike. Three cloud layers drift behind a fixed 512 × 238 field of ASCII characters. The display and keyboard use the same 60 Hz clock.
 
+In wallpaper mode, one process shares the rendered frame across connected displays. The separate [scientific experiments](science/README.md) measure electric fields, current waveforms and high-speed footage. Their programs and data stay outside the wallpaper.
+
 **Contains flashing light.** Wallpaper mode can drive the keyboard to full brightness. Start only one wallpaper instance. For a preview with the keyboard untouched, run `./dist/blood-lightning preview`. See [RUN.txt](RUN.txt) for background mode.
 
 ## What makes the lightning different
@@ -16,16 +18,16 @@ Brightness rises quickly. Roughly one in four ordinary visible strikes sends a w
 
 | Component | Bytes |
 |---|---:|
-| Native instructions in the text section | 30,264 |
-| Fixed sky calibration | 4,760 |
+| Native instructions in the text section | 32,616 |
+| Fixed sky calibration | 2,342 |
 | Font masks for 94 characters | 412 |
 | Channel geometry statistics | 107 |
 | Timing, flash intervals and stage boundaries | 940 |
-| Other read-only constants including glow coefficients | 1,785 |
-| Remaining ELF content and alignment | 7,564 |
-| **Executable** | **45,832** |
+| Other read-only constants including glow coefficients | 1,853 |
+| Remaining ELF content and alignment | 8,050 |
+| **Executable** | **46,320** |
 
-The combined read-only data section measures 8,004 bytes. The glow model has 79 floating-point coefficients, or 316 bytes before compiler optimization. Some constant values are embedded in instructions. File sizes exclude shared libraries, frame buffers and working memory. The previous executable measured 407,192 bytes. The [original comparison guide](https://github.com/xberenguer/blood-lightning/tree/c5095b4bf580abf08f9872302b66b24ef3958d91#what-gets-lost) describes that version.
+The combined read-only data section measures 5,654 bytes. [The build](tools/pack_sky.py) stores fifth differences as variable-length integers, which reconstruct all 4,760 bytes of sky profiles exactly on startup. The single-display generator measured 45,112 bytes. Supporting multiple displays added 1,208 bytes, for a net increase of 488 bytes over the 45,832-byte baseline. The glow model has 79 floating-point coefficients, or 316 bytes before compiler optimization. Some constant values are embedded in instructions. File sizes exclude shared libraries, frame buffers and working memory. The previous executable measured 407,192 bytes. The [original comparison guide](https://github.com/xberenguer/blood-lightning/tree/c5095b4bf580abf08f9872302b66b24ef3958d91#what-gets-lost) describes that version.
 
 ## Build and check
 
@@ -35,6 +37,8 @@ The native build uses Blood 0.0.22, Python, LLVM, Clang, LLD and the system libr
 python -B build.py --verify
 python -B tools/integration.py
 python -B tools/integration.py --repeat
+python -B tools/integration.py --repeat --displays
+python -B tools/test_pack_sky.py
 ```
 
 The first command checks the code and runs the release tests. The integration tests use Sway, a private D-Bus and a simulated keyboard under Linux. They require Python GObject bindings. An optional `--record` flag uses wf-recorder and preserves the private test directory.

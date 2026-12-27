@@ -52,17 +52,30 @@ pub fn light_at(a:ArtData,stage:u64) -> ArtData needs { std.Unsafe } {
         bolt:std.ffi.MutPtr.from_raw<u8>(a.bolt.raw()+offset) }
 }
 
-// Prepare before the attack. One warp seed keeps the same position and
+// Prepare before the attack. A shared seed keeps the same position and
 // handedness throughout a branching sequence, even if playback skips a tick.
 pub fn prepare(a:ArtData,e:Event) needs { Sys, std.Unsafe } {
     let n=stage_count(e)
-    let _ = Sys.clear(a.bolt.raw(),0,CELLS*n)
-    if e.visible {
+    if !e.visible {
+        let _ = Sys.clear(a.bolt.raw(),0,CELLS)
+        diffuse(a.glow,e.seed,e.led)
+        return
+    }
+    // In the reference the smallest peak covers 135 cells. If the viewport
+    // or cloud cover hides almost everything, resample the entire strike.
+    // Keep one seed across all stages and bound the work before playback.
+    let seed=e.seed
+    for attempt in 0..3u64 {
+        let _ = Sys.clear(a.bolt.raw(),0,CELLS*n)
+        let enough=true
         for i in 0..n {
             let view=light_at(a,i+1)
-            discharge(view.glow,view.bolt,e.seed,i,e.led)
+            let area=discharge(view.glow,view.bolt,seed,i,e.led)
+            if area<108 { enough=false }
         }
-    } else { diffuse(a.glow,e.seed,e.led) }
+        if enough { break }
+        seed=event_seed(seed,949)
+    }
 }
 
 pub fn close_sky(a:ArtData) needs { Sys, std.Unsafe } {

@@ -1,4 +1,4 @@
-"""Optional offline test. Uses private sockets, a virtual output and fake LED files."""
+"""Optional offline test. Uses private sockets, virtual outputs and fake LED files."""
 import os, sys, time, signal, subprocess as sp, tempfile, contextlib
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -19,11 +19,12 @@ def child(argv,env,d,stop=signal.SIGTERM,**kwargs):
                 p.wait()
 
 def integration(d):
+    displays = '--displays' in sys.argv
     # Use an allowlist so no real desktop socket or inherited Wayland FD
     # can participate. All children run in this private temp directory.
     env=dict(PATH='/usr/bin',HOME=str(d),TMPDIR=str(d),XDG_RUNTIME_DIR=str(d),
         XDG_CONFIG_HOME=str(d/'config'),XDG_CACHE_HOME=str(d/'cache'),XDG_STATE_HOME=str(d/'state'),
-        XDG_DATA_HOME=str(d/'data'),WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='1',
+        XDG_DATA_HOME=str(d/'data'),WLR_BACKENDS='headless',WLR_HEADLESS_OUTPUTS='2' if displays else '1',
         WLR_RENDERER='pixman',GDK_BACKEND='wayland',GSK_RENDERER='cairo',GTK_A11Y='none',
         GSETTINGS_BACKEND='memory',DBUS_SESSION_BUS_ADDRESS='unix:path='+str(d/'absent'),
         DBUS_SYSTEM_BUS_ADDRESS='unix:path='+str(d/'absent'))
@@ -47,6 +48,9 @@ def integration(d):
     exe=build.compile_in(d)
     assert b'/sys/' not in exe.read_bytes()
     (d/'sway.conf').write_text('xwayland disable\nswaybg_command -\noutput HEADLESS-1 mode 960x624\n')
+    if displays:
+        with (d/'sway.conf').open('a') as config:
+            config.write('output HEADLESS-1 position 165 540\noutput HEADLESS-2 mode 1290x540 position 0 0\n')
     (d/'test.conf').write_text(f'''<busconfig>
       <type>session</type><listen>unix:path={d}/test.bus</listen>
       <policy context="default"><allow user="*"/><allow own="*"/>
@@ -63,6 +67,13 @@ def integration(d):
             time.sleep(.02)
         assert len(sockets)==1 and sockets[0].parent==d
         env['WAYLAND_DISPLAY']=str(sockets[0])
+        def toggle_output(action):
+            # Only ever send layout changes to this temporary compositor.
+            ipc=next(p for p in d.glob('sway-ipc.*.sock') if p.is_socket())
+            assert ipc.parent==d and str(compositor.pid) in ipc.name
+            sp.run(['swaymsg','-s',str(ipc),'output','HEADLESS-2',action],
+                   env=env,cwd=d,stdout=sp.DEVNULL,check=True,timeout=2)
+
         bus=pool.enter_context(child(['dbus-daemon','--nofork','--config-file='+str(d/'test.conf'),'--print-address=1'],env,d,stdout=sp.PIPE))
         address=bus.stdout.readline().decode().strip()
         assert address.startswith('unix:path='+str(d/'test.bus'))
@@ -102,6 +113,8 @@ def integration(d):
             with contextlib.ExitStack() as run:
                 if record:
                     run.enter_context(child(['wf-recorder','--no-dmabuf','-o','HEADLESS-1','-c','libx264','-p','threads=1','-p','preset=ultrafast','-f',d/'test.mkv'],env,d,signal.SIGINT,stderr=log('recorder.log'),stdout=sp.DEVNULL))
+                    if displays:
+                        run.enter_context(child(['wf-recorder','--no-dmabuf','-o','HEADLESS-2','-c','libx264','-p','threads=1','-p','preset=ultrafast','-f',d/'second.mkv'],env,d,signal.SIGINT,stderr=log('second.log'),stdout=sp.DEVNULL))
                     time.sleep(.12)
                 p=run.enter_context(child(argv,dict(env,WAYLAND_DEBUG='client'),d,stderr=log(trace.name),stdout=sp.PIPE))
                 start=time.monotonic()
@@ -109,6 +122,7 @@ def integration(d):
                 # The release preview also announces its first Wayland surface.
                 ready=None
                 marker=b'get_toplevel(' if 'preview' in case else b'get_layer_surface('
+                toggled=0
                 sent=False
                 while p.poll() is None:
                     while loop.iteration(False): pass
@@ -120,6 +134,13 @@ def integration(d):
                             continue
                         ready=now
                     elapsed=now-ready
+                    if displays and case=='wallpaper':
+                        if not toggled and elapsed>1.7:
+                            toggle_output('disable')
+                            toggled=1
+                        if toggled==1 and elapsed>2.35:
+                            toggle_output('enable')
+                            toggled=2
                     if not sent and (elapsed>=limit or (case in ('interrupt','hangup') and len(values)>4)):
                         p.send_signal(sig)
                         sent=True
@@ -153,6 +174,30 @@ def integration(d):
                 else:
                     assert values==measured+[73], (case,values,measured)
                     if case=='wallpaper':
+                        if displays:
+                            # Two initial outputs, one while disconnected,
+                            # then two again, with the same keyboard stream.
+                            surfaces=[l for l in debug.splitlines() if 'get_layer_surface(' in l and '"blood-lightning"' in l]
+                            assert toggled==2 and len(surfaces)>=5, surfaces
+                            # When an output closes gtk-layer-shell can briefly
+                            # remap its old surface without an output. Verify
+                            # the stable assignments and that remaps are freed.
+                            import re
+                            targets=[]
+                            for line in surfaces:
+                                match=re.search(r'new id (zwlr_layer_surface_v1#\d+), wl_surface#\d+, (wl_output#\d+|nil)',line)
+                                assert match, line
+                                obj,output=match.groups()
+                                if output=='nil':
+                                    assert obj+'.destroy()' in debug.split(line,1)[1]
+                                else:
+                                    targets.append(output)
+                            assert len(targets)==5, targets
+                            first,second,solo,third,fourth=targets
+                            assert first!=second and third!=fourth, targets
+                            assert solo in (first,second) and solo in (third,fourth)
+                            assert '.closed()' in debug
+                            print('Dual display surfaces',len(surfaces),flush=True)
                         assert 70<=max(values)<=255 and len(values)>12
                         if repeated:
                             # Seed 23 has a second discharge five ticks after
