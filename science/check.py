@@ -18,6 +18,7 @@ def check():
     run("build.py")
     run("verify.py")
     run("clouds.py")
+    run("points.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()

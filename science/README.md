@@ -110,3 +110,13 @@ One flash per date, hidden sampled times from roughly +32 to +228 µs relative t
 **The two-term candidate failed the preselected criterion.** In 2014 the area discrepancy narrowly exceeded 10%. In 2012 the second surge near +148 µs reached 671 A above background while the model gave 17 A. Both fitted slow terms reached the 80 µs lower bound. The clipping screens gave no warning. No instrument-level guarantee against clipping is available. The earlier field solver and the desktop are unchanged. Keep these two flashes as evaluated cases. Explore mechanisms for renewed current and evolving background on other storms. Guard against adding a pulse at a peak found in a withheld period.
 
 Derived from C. L. da Silva, W. P. Winn, M. C. Taylor, G. D. Aulich, S. J. Hunyady, K. B. Eack, H. E. Edens, R. G. Sonnenfeld, P. R. Krehbiel, E. M. Eastvedt and J. J. Trueblood (2023), [two Langmuir flashes, v1](https://doi.org/10.5281/zenodo.8030739), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include column and time selection, local baseline subtraction, absolute values, alignment and model comparison.
+
+## Fast field samples along a path
+
+[Protocol](POINTS.md) · [Direct evaluator in Blood](src/points.blood) · [Checks](points.py)
+
+With prescribed compact spherical charges above a flat grounded plane, the enclosed charge gives a direct solution at any point. The new PTS1 request accepts a list of positions. Run `python -B points.py out/records/TELEX_raw.zip` after the full checks to repeat the benchmark with the original nine fitted charges. Use the original grid solver for general interior charge distributions or prescribed boundary arrays. Both solvers describe static fields. Neither models the development of a storm.
+
+The probe results agree with the continuous Python reference to relative L2 errors below 4 × 10⁻¹⁶. The gradient check gave 8.70 × 10⁻¹¹ and the charge integral agreed within 1.34 × 10⁻¹⁵. At 1,751 off-grid positions the grid vector error fell from 6.25% to 1.60% on refinement from 33 to 65 nodes per axis.
+
+On this M4, evaluating potential and all three field components at 1,190 TELEX positions took 0.457 ms with direct sampling and 390.695 ms with the 65-node solve and interpolation. These are five-call medians including process overhead. The measurements exclude fitting and compilation. The ratio of 855 applies only to this calculation. Held-out vertical RMSE was 26.675 kV/m directly and 26.777 kV/m on the grid. Linear interpolation was better at 10.998 kV/m. The difference between those two field calculations was 0.657 kV/m RMS. Removing the numerical grid error leaves the main prediction problem unsolved.

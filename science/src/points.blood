@@ -1,0 +1,58 @@
+namespace storm
+
+// Evaluate the same finite spherical regions as prescribe(), directly at
+// the requested positions. Ground at z=0. Outside a sphere its potential
+// is k/d. Inside, integrate the radial field of the enclosed charge.
+pub fn sample_regions(rows:std.ffi.MutPtr<f64>,count:u64,
+                      points:std.ffi.MutPtr<f64>,samples:u64,
+                      out:std.ffi.MutPtr<f64>,eps:f64,ambient:f64) -> bool needs { Host,std.Unsafe } {
+    if !(std.f64.abs(ambient)<=10000000.0) { return false }
+    for k in 0..count {
+        let r=rows.read_at(5*k+3)
+        let q=rows.read_at(5*k+4)
+        if !(r>=0.001 && rows.read_at(5*k+2)>r && std.f64.abs(q)<=100000.0) { return false }
+        for j in 0..3u64 {
+            if !(std.f64.abs(rows.read_at(5*k+j))<=1.0e8) { return false }
+        }
+    }
+    for i in 0..samples {
+        let x=points.read_at(3*i)
+        let y=points.read_at(3*i+1)
+        let z=points.read_at(3*i+2)
+        if !(std.f64.abs(x)<=1.0e8 && std.f64.abs(y)<=1.0e8 && z>=0.0 && z<=1.0e8) { return false }
+        let phi= -ambient*z
+        let ex=0.0
+        let ey=0.0
+        let ez=ambient
+        for k in 0..count {
+            let dx=x-rows.read_at(5*k)
+            let dy=y-rows.read_at(5*k+1)
+            let center=rows.read_at(5*k+2)
+            let r=rows.read_at(5*k+3)
+            let charge=rows.read_at(5*k+4)/(12.566370614359172*eps)
+            for sign in [1.0f64,-1.0] {
+                let dz=z-sign*center
+                let d2=dx*dx+dy*dy+dz*dz
+                let c=sign*charge
+                let weight=0.0
+                if d2<r*r {
+                    let v=d2/(r*r)
+                    phi+=c*(35.0+v*(-35.0+v*(21.0-5.0*v)))/(16.0*r)
+                    weight=c*(35.0+v*(15.0*v-42.0))/(8.0*r*r*r)
+                } else {
+                    let voltage=c/Host.root(d2)
+                    phi+=voltage
+                    weight=voltage/d2
+                }
+                ex+=weight*dx
+                ey+=weight*dy
+                ez+=weight*dz
+            }
+        }
+        out.write_at(4*i,phi)
+        out.write_at(4*i+1,ex)
+        out.write_at(4*i+2,ey)
+        out.write_at(4*i+3,ez)
+    }
+    true
+}

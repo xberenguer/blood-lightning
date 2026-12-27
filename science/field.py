@@ -53,3 +53,24 @@ def _run(n,spacing,epsilon,tol,limit,omega,k,ambient,data,boundary):
     if boundary is not None and not np.array_equal(arrays[0,wall],boundary[wall]):
         raise ArithmeticError('Boundary conditions changed')
     return arrays[0],arrays[1:],steps,err
+
+POINTS = int.from_bytes(b'PTS1','little')
+
+def sample(points,spheres,ambient=0.,epsilon=EPS0):
+    """One [potential, Ex, Ey, Ez] per [x,y,z] in SI for the flat-ground sphere model."""
+    points=np.asarray(points,dtype='<f8')
+    spheres=np.asarray(spheres,dtype='<f8')
+    if points.ndim!=2 or points.shape[1]!=3 or not 1<=len(points)<=100000:
+        raise ValueError('Expected 1 to 100000 positions')
+    if spheres.ndim!=2 or spheres.shape[1]!=5 or not 1<=len(spheres)<=64:
+        raise ValueError('Expected 1 to 64 spheres')
+    request=HEADER.pack(POINTS,len(points),0,epsilon,0,0,len(spheres),ambient)
+    p=subprocess.run([EXE],input=request+spheres.tobytes()+points.tobytes(),
+                     stdout=subprocess.PIPE,timeout=30)
+    if p.returncode==2:
+        raise ValueError('Invalid point, source or environment')
+    p.check_returncode()
+    result=np.frombuffer(p.stdout,dtype='<f8').reshape(len(points),4)
+    if not np.isfinite(result).all():
+        raise ArithmeticError('Nonfinite field')
+    return result

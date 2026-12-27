@@ -37,6 +37,22 @@ pub fn main() -> u8 {
         let eps=values.read_at(1)
         let omega=values.read_at(2)
         let tol=values.read_at(3)
+        // The separate PTS1 request uses the limit slot for point count.
+        if n==0x31535450u64 {
+            if clouds==0 || limit<1 || limit>100000 || h!=0.0 || omega!=0.0 || tol!=0.0 { return 2 }
+            if !bounded(eps,0.00000000000001,1.0) { return 2 }
+            let len=5*clouds+3*limit
+            let buffer=Host.alloc(len+4*limit,8)
+            if buffer==0 { return 4 }
+            defer { Host.release(buffer) }
+            if !transfer(buffer,len*8,false) { return 2 }
+            let regions=std.ffi.MutPtr.from_raw<f64>(buffer)
+            let points=std.ffi.MutPtr.from_raw<f64>(buffer+40*clouds)
+            let result=std.ffi.MutPtr.from_raw<f64>(buffer+8*len)
+            if !sample_regions(regions,clouds,points,limit,result,eps,ambient) { return 2 }
+            if !transfer(result.raw(),32*limit,true) { return 5 }
+            return 0
+        }
         if n<3 || n>129 || limit<1 || limit>100000 { return 2 }
         if !bounded(h,0.001,100000.0) || !bounded(eps,0.00000000000001,1.0) { return 2 }
         if !(omega>0.0 && omega<2.0 && tol>0.0 && tol<=1.0) { return 2 }
