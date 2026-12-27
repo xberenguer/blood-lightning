@@ -1,0 +1,10 @@
+Package {
+    name: "wave"
+    entry: "wave.main"
+    toolchain: "0.0.22"
+    src: "src"
+    ffi: Ffi {
+        symbols: ["read", "write", "calloc", "free", "expm1", "exp", "pow", "log"]
+        linux: Link { libs: ["c", "m"] }
+    }
+}

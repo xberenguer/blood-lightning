@@ -4,6 +4,8 @@ Blood grows a fresh lightning channel for every visible strike. Three cloud laye
 
 In wallpaper mode, one process shares the rendered frame across connected displays. The separate [scientific experiments](science/README.md) measure electric fields, current waveforms and high-speed footage. Their programs and data stay outside the wallpaper.
 
+[Open the accuracy history](science/history.html) by downloading the HTML file and opening it locally. It compares four renderer versions, blind trials and measurements of electrical current. The [camera model](science/camera/README.md) includes a standalone numerical check.
+
 **Contains flashing light.** Wallpaper mode can drive the keyboard to full brightness. Start only one wallpaper instance. For a preview with the keyboard untouched, run `./dist/blood-lightning preview`. See [RUN.txt](RUN.txt) for background mode.
 
 ## What makes the lightning different

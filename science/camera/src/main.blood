@@ -1,0 +1,87 @@
+namespace wave
+
+// Piecewise constant camera model. Times relative to a nearby origin in seconds.
+// Each sample holds an encoded intensity from start through end (half-open).
+// Report mean on observed support, coverage and bounds on the full window mean.
+// Input windows and exposures must be individually ordered and non-overlapping.
+pub extern service Host {
+    fn alloc(count:u64,size:u64) -> u64 = "calloc"
+    fn release(addr:u64) = "free"
+    fn input(fd:i32,p:u64,n:u64) -> i64 = "read"
+    fn output(fd:i32,p:u64,n:u64) -> i64 = "write"
+}
+
+pub fn transfer(p:u64,n:u64,send:bool) -> bool needs { Host } {
+    let pos=0u64
+    while pos<n {
+        let k=if send { Host.output(1,p+pos,n-pos) } else { Host.input(0,p+pos,n-pos) }
+        if k<=0 { return false }
+        pos+=k.to_u64()
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { Host,std.Unsafe } {
+        let header=Host.alloc(3,8)
+        if header==0 { return 4 }
+        defer { Host.release(header) }
+        if !transfer(header,24,false) { return 2 }
+        let hd=std.ffi.MutPtr.from_raw<u64>(header)
+        let n=hd.read_at(1)
+        let m=hd.read_at(2)
+        if hd.read_at(0)!=20261230 || n==0 || m==0 || n>1000000 || m>100000 { return 2 }
+        let base=Host.alloc(3*n+6*m,8)
+        if base==0 { return 4 }
+        defer { Host.release(base) }
+        let x=std.ffi.MutPtr.from_raw<f64>(base)
+        let z=std.ffi.MutPtr.from_raw<f64>(base+24*n)
+        let y=std.ffi.MutPtr.from_raw<f64>(base+24*n+16*m)
+        if !transfer(base,24*n+16*m,false) || Host.input(0,y.raw(),1)!=0 { return 2 }
+        let last=-2.0
+        for i in 0..n {
+            let a=x.read_at(3*i)
+            let b=x.read_at(3*i+1)
+            let g=x.read_at(3*i+2)
+            if !(a>=last && b>a && b<=2.0 && g>=0.0 && g<=255.0) { return 2 }
+            last=b
+        }
+        let first=0u64
+        last=-2.0
+        for k in 0..m {
+            let a=z.read_at(2*k)
+            let b=z.read_at(2*k+1)
+            if !(a>=last && b>a && b<=2.0) { return 2 }
+            last=b
+            while first<n && x.read_at(3*first+1)<=a { first+=1 }
+            let i=first
+            let cover=0.0
+            let sum=0.0
+            let err=0.0
+            let cerr=0.0
+            while i<n && x.read_at(3*i)<b {
+                let low=x.read_at(3*i)
+                let high=x.read_at(3*i+1)
+                let lo=if low>a { low } else { a }
+                let hi=if high<b { high } else { b }
+                let dc=(hi-lo)-cerr
+                let ct=cover+dc
+                cerr=(ct-cover)-dc
+                cover=ct
+                let ds=(hi-lo)*x.read_at(3*i+2)-err
+                let st=sum+ds
+                err=(st-sum)-ds
+                sum=st
+                i+=1
+            }
+            let mean=if cover>0.0 { sum/cover } else { 0.0 }
+            let fraction=if cover>b-a { 1.0 } else { cover/(b-a) }
+            y.write_at(4*k,mean)
+            y.write_at(4*k+1,fraction)
+            y.write_at(4*k+2,mean*fraction)
+            y.write_at(4*k+3,mean*fraction+255.0*(1.0-fraction))
+        }
+        if !transfer(y.raw(),32*m,true) { return 5 }
+        0
+    }
+}
