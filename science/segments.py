@@ -7,6 +7,7 @@ MODE=int.from_bytes(b'SGM1','little')
 FORKS=int.from_bytes(b'FRK1','little')
 FRAME=int.from_bytes(b'FRK2','little')
 TURN=int.from_bytes(b'FRK3','little')
+LOCAL=int.from_bytes(b'FRK4','little')
 
 @dataclass(frozen=True)
 class SegmentTree(Tree):
@@ -28,7 +29,13 @@ class TurnTree(ForkTree):
     counts:np.ndarray
     persistence:float
 
-def pack(parts=2,radius=1.,spacing=None,rotate=False,persistence=None,**kwargs):
+def orientations(n,seed=None):
+    """Scalar-first unit quaternions in the seed frame. None preserves its axes."""
+    if seed is None:return np.tile([1.,0.,0.,0.],(n-2,1))
+    q=np.random.default_rng([seed,41073]).normal(size=(n-2,4))
+    return q/np.linalg.norm(q,axis=1)[:,None]
+
+def pack(parts=2,radius=1.,spacing=None,rotate=False,persistence=None,frames=None,ratio=0.,**kwargs):
     data=request(scale=radius,**kwargs)
     args=HEADER.unpack_from(data)
     mode=MODE if spacing is None else FORKS
@@ -40,7 +47,16 @@ def pack(parts=2,radius=1.,spacing=None,rotate=False,persistence=None,**kwargs):
         if mode!=FRAME:raise ValueError('Set rotate=True and spacing to request tip persistence')
         mode=TURN
         options+=struct.pack('<d',persistence)
-    return HEADER.pack(mode,*args[1:])+options+data[HEADER.size:]
+    extra=b''
+    if frames is not None:
+        if mode!=TURN:raise ValueError('A local frame requires a persistence request')
+        frames=np.asarray(frames,dtype='<f8')
+        if frames.shape!=(args[1]-2,4):raise ValueError('One quaternion per non-root selection site')
+        mode=LOCAL
+        options+=struct.pack('<d',ratio)
+        extra=frames.tobytes()
+    elif ratio!=0:raise ValueError('A length ratio requires frames')
+    return HEADER.pack(mode,*args[1:])+options+data[HEADER.size:]+extra
 
 def execute(payload):
     p=subprocess.run([EXE],input=payload,stdout=subprocess.PIPE,timeout=45)
@@ -54,14 +70,14 @@ def execute(payload):
         raise ArithmeticError('Unexpected stop')
     a=np.frombuffer(p.stdout,'<f8',offset=META.size)
     mode=HEADER.unpack_from(payload)[0]
-    audit=mode in (FORKS,FRAME,TURN)
+    audit=mode in (FORKS,FRAME,TURN,LOCAL)
     end=n*9+n*(n-1)//2*parts
-    if len(a)!=end+6*n*audit+3*n*(mode==TURN) or not np.isfinite(a).all():
+    if len(a)!=end+6*n*audit+3*n*(mode in (TURN,LOCAL)) or not np.isfinite(a).all():
         raise ArithmeticError('Incorrect segment data')
     tree=(a[:9*n].reshape(n,9),a[9*n:end],bool(stop),parts)
     if audit:
         fork=(*tree,a[end:end+6*n].reshape(n,6),struct.unpack_from('<d',payload,HEADER.size+8)[0])
-        if mode==TURN:
+        if mode in (TURN,LOCAL):
             return TurnTree(*fork,a[end+6*n:].reshape(n,3),struct.unpack_from('<d',payload,HEADER.size+16)[0])
         return ForkTree(*fork)
     return SegmentTree(*tree)

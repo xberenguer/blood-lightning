@@ -7,6 +7,7 @@ priv struct Branches {
     cloud:std.ffi.MutPtr<f64>, count:u64, eps:f64, ambient:f64,
     tmp:std.ffi.MutPtr<f64>, rhs:std.ffi.MutPtr<f64>,
     audit:bool, rotate:bool, spacing:f64, persistence:f64, counts:std.ffi.MutPtr<f64>,
+    local:bool, frames:std.ffi.MutPtr<f64>, ratio:f64,
     degree:std.ffi.MutPtr<u64>, stats:std.ffi.MutPtr<f64>
 }
 
@@ -64,7 +65,8 @@ priv fn choose_segment(b:Branches,i:u64,threshold:f64,draw:f64) -> bool needs { 
         if len==0.0 { continue }
         let start=if j/26==i { 0u64 } else { i }
         let closed=for m in start..(i+1) {
-            if collides(t,j,m) { break true }
+            let blocked=if b.local { overlaps(t,j,m) } else { collides(t,j,m) }
+            if blocked { break true }
         } else { false }
         if closed {
             t.links.write_at(a+3,0.0)
@@ -114,7 +116,9 @@ priv fn discharge(b:Branches,tape:std.ffi.MutPtr<f64>,history:std.ffi.MutPtr<f64
             t.sites.write_at(9*i+7,-1.0)
             return t.n
         }
-        if !candidates(t,i,b.cloud,b.count,b.eps,b.ambient,b.tmp,basis) { return 0 }
+        if b.local && i>0 {
+            if !local_links(t,i,b.cloud,b.count,b.eps,b.ambient,b.tmp,basis,b.frames,b.ratio) { return 0 }
+        } else if !candidates(t,i,b.cloud,b.count,b.eps,b.ambient,b.tmp,basis) { return 0 }
         if !choose_segment(b,i,threshold,tape.read_at(i)) { return i+1 }
     }
     0
@@ -125,7 +129,8 @@ priv fn discharge(b:Branches,tape:std.ffi.MutPtr<f64>,history:std.ffi.MutPtr<f64
 pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
                        count:u64,ambient:f64,mode:u64) -> u8 needs { Host,std.Unsafe } {
     let audit=mode!=0x314d4753u64
-    let turn=mode==0x334b5246u64
+    let local=mode==0x344b5246u64
+    let turn=local || mode==0x334b5246u64
     let rotate=turn || mode==0x324b5246u64
     if count==0 || count>64 || n<2 || n>256 { return 2 }
     if !(h>=1.0 && h<=1000.0 && eps>=1.0e-14 && eps<=1.0) { return 2 }
@@ -133,19 +138,23 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     // FRK1 adds spacing after the subdivision count and returns six
     // diagnostics for every node after the charge history.
     // FRK3 adds a directional persistence distance and three counters per node.
-    let header=Host.alloc(3,8)
+    // FRK4 appends a constant link ratio and one quaternion per non-root choice site.
+    let header=Host.alloc(4,8)
     if header==0 { return 4 }
     defer { Host.release(header) }
-    if !transfer(header,if turn { 24u64 } else if audit { 16u64 } else { 8u64 },false) { return 2 }
+    if !transfer(header,if local { 32u64 } else if turn { 24u64 } else if audit { 16u64 } else { 8u64 },false) { return 2 }
     let parts=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
     if parts!=1 && parts!=2 && parts!=4 { return 2 }
     let spacing=std.ffi.MutPtr.from_raw<f64>(header).read_at(1)
     if !(spacing==0.0 || spacing== -1.0 || (spacing>Host.root(3.0)*h && spacing<=1.0e8)) { return 2 }
     let persistence=std.ffi.MutPtr.from_raw<f64>(header).read_at(2)
     if !(persistence>=0.0 && persistence<=1.0e8) { return 2 }
+    let ratio=std.ffi.MutPtr.from_raw<f64>(header).read_at(3)
+    if !(ratio==0.0 || (ratio>=1.0 && ratio<=Host.root(3.0))) { return 2 }
     let cells=(n-1)*parts
     if cells>512 || radius*parts.to_f64()*4.0>h { return 2 }
-    let words=5*count+3+n-1
+    let frame_count=if local { n-2 } else { 0u64 }
+    let words=5*count+3+n-1+4*frame_count
     let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells+10*n
     let base=Host.alloc(size,8)
     if base==0 { return 4 }
@@ -156,6 +165,15 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     for j in 0..(n-1) {
         let r=tape.read_at(j)
         if !(r>=0.0 && r<1.0) { return 2 }
+    }
+    let frames=std.ffi.MutPtr.from_raw<f64>(tape.raw()+8*(n-1))
+    for j in 0..frame_count {
+        let norm=0.0f64
+        for k in 0..4u64 {
+            let component=frames.read_at(j*4+k)
+            norm+=component*component
+        }
+        if !(std.f64.abs(norm-1.0)<1.0e-12) { return 2 }
     }
     let sites=std.ffi.MutPtr.from_raw<f64>(base+8*words)
     for k in 0..3u64 {
@@ -173,7 +191,7 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     let stats=std.ffi.MutPtr.from_raw<f64>(degree.raw()+8*n)
     let counts=std.ffi.MutPtr.from_raw<f64>(stats.raw()+48*n)
     let tree=Tree { n,h,scale:radius,sites,factor:wire.lu,w:wire.ones,u:wire.bias,q:wire.q,links }
-    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs,audit,rotate,spacing,persistence,counts,degree,stats }
+    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs,audit,rotate,spacing,persistence,counts,local,frames,ratio,degree,stats }
     let used=discharge(model,tape,history,threshold)
     if used==0 { return 2 }
     let meta=std.ffi.MutPtr.from_raw<u64>(base)

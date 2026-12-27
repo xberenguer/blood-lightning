@@ -14,10 +14,11 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks and synthetic channel studies offline. To reproduce the six channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py`, `python -B forks_report.py`, `python -B rotation_report.py` and `python -B persistence_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. To reproduce the seven channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py`, `python -B wire_report.py`, `python -B forks_report.py`, `python -B rotation_report.py`, `python -B persistence_report.py` and `python -B direction_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Where the bends go.html | directions-runs.csv, directions-summary.csv, directions-score.csv | Fixed and rotated candidate sets, with variable and equal steps |
 | Direction and distance.html | persistence-runs.csv, persistence-summary.csv, persistence-score.csv | End-to-end displacement over 1 km, resolution, stability and projected shapes |
 | Turning the storm.html | rotation-links.csv, rotation-summary.csv, framed-links.csv, framed-summary.csv, rotation-trees.csv | First-step eligibility and whole-tree rotation tests |
 | Branching by distance.html | forks-runs.csv, forks-summary.csv, forks-score.csv | Fork rates, height and positive charge across 768 runs and three orientations of the shifted storm |
@@ -28,6 +29,22 @@ The first command runs the analytical checks and synthetic channel studies offli
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## Can a tip make a gentle turn?
+
+[Locked plan](DIRECTIONS.md) · [Blood implementation](src/directions.blood) · [Independent checks](direction_check.py) · [Runs](direction_study.py) · [Scoring](direction_score.py)
+
+FRK4 gives each new point a separate orientation for its 26 candidates. The origin retains the original field frame. The program checks clearance along the full segments. Give `segments.grow` the FRK3 arguments and `frames=segments.orientations(n,seed)`. An identity frame at each point and the original lengths recover FRK3 in our checks. The optional constant ratio changes non-origin link lengths independently.
+
+All 576 synthetic discharges reached 10 km of summed branch length. The previous menu allowed no turns strictly between 0° and 35.26°. At 50 m the revised rule introduced gentle bends in every configuration and met the separate 10% criterion for preserving displacement over 1 km. Figures are medians over 16 runs per condition. The paired reduction uses matched runs and is in percentage points.
+
+| Storm | Under 5° before → after | Paired reduction (95% interval) | 5° to under 30° after | Change in advance | Checks passed at 100 vs 50 m |
+|---|---|---|---|---|---|
+| A | 30.3% → 1.5% | 28.9 (28.1–30.6) | 40.8% | −0.5% | 3 of 4 |
+| B | 33.6% → 1.8% | 31.2 (29.9–34.9) | 41.9% | +4.5% | 2 of 4 |
+| C | 34.3% → 0.8% | 33.5 (31.1–36.0) | 42.8% | −1.4% | 2 of 4 |
+
+The revised rule failed the grid test for positive charge in A and C, height in B, and fork density in B and C. Changing link length alone produced no gentle turns. The 36 examples replay the first preselected seed in each group through the same display renderer. Neither rendering nor numerical consistency establishes the observed frequency of these turns. The field remains prescribed, the stopping length arbitrary and the growth clock unspecified.
 
 ## What if a growing tip remembers its direction over a distance?
 

@@ -35,6 +35,9 @@ def check():
     run("persistence_check.py")
     run("persistence_study.py")
     run("persistence_score.py")
+    run("direction_check.py")
+    run("direction_study.py")
+    run("direction_score.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()

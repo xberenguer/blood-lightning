@@ -25,6 +25,10 @@ def trail(xyz,path):
 def sample(case,seed,h,rule):
     scale=dict(field=None,steps=2.5*h,metres=250.)[rule]
     t=grow(spheres=geometry(case),seed=seed,h=h,spacing=1000.,rotate=True,persistence=scale,n=BUDGET//h+2)
+    return summarize(t,case,seed,h,rule)
+
+def summarize(t,case,seed,h,rule):
+    scale=getattr(t,"persistence",0.)
     p=t.parent
     xyz=t.xyz
     links=xyz[1:]-xyz[p[1:]]

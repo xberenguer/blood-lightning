@@ -36,9 +36,9 @@ def tilt(weights,scores):
     assert abs(p@scores)<1.e-11
     return p*weights.sum(),1
 
-def transform(frame):
-    direction=DIR@frame
-    unit=direction/np.linalg.norm(direction,axis=1)[:,None]
+def transform(frame,local=None):
+    direction=DIR@frame if local is None else local
+    unit=direction/np.linalg.norm(direction,axis=-1,keepdims=True)
     def apply(t,i,w,lengths):
         used=set(t.parent[1:i+1])
         counts=np.zeros(3,int)
@@ -52,7 +52,8 @@ def transform(frame):
                 delta=t.xyz[m]-t.xyz[t.parent[m]]
                 d=np.linalg.norm(delta)
                 lag=.5*(d+lengths[here][allowed])
-                scores=unit[allowed]@(delta/d)-np.exp(-lag/t.persistence)
+                vectors=unit if local is None else unit[m]
+                scores=vectors[allowed]@(delta/d)-np.exp(-lag/t.persistence)
                 total=block.sum()
                 block[allowed],state=tilt(block[allowed],scores)
                 np.testing.assert_allclose(block.sum(),total,rtol=1.e-12)

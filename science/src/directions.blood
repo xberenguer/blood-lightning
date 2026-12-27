@@ -1,0 +1,110 @@
+namespace storm
+
+// Candidate rotations live in the frame determined by the seed field.
+// Values are scalar-first unit quaternions. Each vertex keeps its own
+// directions even when considered again many growth steps later.
+@derive(Copy)
+priv struct Point3 {
+    x:f64, y:f64, z:f64
+}
+
+priv fn read_point(p:std.ffi.MutPtr<f64>,at:u64) -> Point3 needs { std.Unsafe } {
+    Point3 { x:p.read_at(at), y:p.read_at(at+1), z:p.read_at(at+2) }
+}
+
+priv fn minus3(a:Point3,b:Point3) -> Point3 {
+    Point3 { x:a.x-b.x, y:a.y-b.y, z:a.z-b.z }
+}
+
+priv fn plus_scaled(a:Point3,b:Point3,t:f64) -> Point3 {
+    Point3 { x:a.x+t*b.x, y:a.y+t*b.y, z:a.z+t*b.z }
+}
+
+priv fn dot3(a:Point3,b:Point3) -> f64 {
+    a.x*b.x+a.y*b.y+a.z*b.z
+}
+
+priv fn nearest(p:Point3,u:Point3) -> f64 {
+    let d=plus_scaled(p,u, -std.num.clamp(dot3(p,u)/dot3(u,u),0.0,1.0))
+    dot3(d,d)
+}
+
+// Old cube edges met only at endpoints and midpoints. Rotated edges
+// may cross anywhere. Minimize |w + a*u - b*v|^2 for a,b in [0,1].
+priv fn separation(u:Point3,v:Point3,w:Point3) -> f64 {
+    let aa=dot3(u,u)
+    let ab=dot3(u,v)
+    let bb=dot3(v,v)
+    let aw=dot3(u,w)
+    let bw=dot3(v,w)
+    let den=aa*bb-ab*ab
+    let a=if den>1.0e-13*aa*bb { std.num.clamp((ab*bw-bb*aw)/den,0.0,1.0) } else { 0.0 }
+    let b=(ab*a+bw)/bb
+    if b<0.0 {
+        b=0.0
+        a=std.num.clamp( -aw/aa,0.0,1.0)
+    } else if b>1.0 {
+        b=1.0
+        a=std.num.clamp((ab-aw)/aa,0.0,1.0)
+    }
+    let d=plus_scaled(plus_scaled(w,u,a),v, -b)
+    dot3(d,d)
+}
+
+pub fn overlaps(t:Tree,j:u64,m:u64) -> bool needs { std.Unsafe } {
+    let q=read_point(t.links,7*j)
+    let s=read_point(t.sites,9*m)
+    let gap=minus3(q,s)
+    let d2=dot3(gap,gap)
+    let unit=t.h*t.h
+    if d2<0.25*unit { return true }
+    // Each segment is at most sqrt(3)*h long.
+    if m==0 || d2>16.0*unit { return false }
+    let origin=j/26
+    let parent=t.sites.read_at(m*9+4).to_u64()
+    let p=read_point(t.sites,9*origin)
+    let r=read_point(t.sites,9*parent)
+    let u=minus3(q,p)
+    if parent==origin || m==origin {
+        let other=if parent==origin { minus3(s,p) } else { minus3(r,p) }
+        return nearest(u,other)<0.0625*unit || nearest(other,u)<0.0625*unit
+    }
+    separation(u,minus3(s,r),minus3(p,r))<0.0625*unit
+}
+
+priv fn cross3(p:Point3,q:Point3) -> Point3 {
+    Point3 { x:p.y*q.z-p.z*q.y,y:p.z*q.x-p.x*q.z,z:p.x*q.y-p.y*q.x }
+}
+
+pub fn local_links(t:Tree,i:u64,clouds:std.ffi.MutPtr<f64>,count:u64,
+                   eps:f64,ambient:f64,scratch:std.ffi.MutPtr<f64>,basis:Bearing,
+                   frames:std.ffi.MutPtr<f64>,ratio:f64) -> bool needs { Host,std.Unsafe } {
+    let q=4*(i-1)
+    let w=frames.read_at(q)
+    let v=read_point(frames,q+1)
+    let out=std.ffi.MutPtr.from_raw<f64>(scratch.raw()+26*3*8)
+    for k in 0..26u64 {
+        let id=if k<13 { k } else { k+1 }
+        let d=Point3 { x:(id%3).to_f64()-1.0, y:((id/3)%3).to_f64()-1.0, z:(id/9).to_f64()-1.0 }
+        let half=cross3(v,d)
+        let rotated=plus_scaled(plus_scaled(d,half,2.0*w),cross3(v,half),2.0)
+        let norm=Host.root(dot3(d,d))
+        let size=if ratio==0.0 { t.h } else { t.h*ratio/norm }
+        let plane=rotated.x*basis.cosine+rotated.z*basis.sine
+        let x=t.sites.read_at(9*i)+(plane*basis.nx-rotated.y*basis.ny)*size
+        let y=t.sites.read_at(9*i+1)+(plane*basis.ny+rotated.y*basis.nx)*size
+        let z=t.sites.read_at(9*i+2)+(rotated.z*basis.cosine-rotated.x*basis.sine)*size
+        let len=if z<t.h { 0.0 } else if ratio==0.0 { t.h*norm } else { t.h*ratio }
+        let j=7*(26*i+k)
+        t.links.write_at(j,x)
+        t.links.write_at(j+1,y)
+        t.links.write_at(j+2,z)
+        t.links.write_at(j+3,len)
+        scratch.write_at(3*k,x)
+        scratch.write_at(3*k+1,y)
+        scratch.write_at(3*k+2,std.num.max(z,0.0))
+    }
+    if !sample_regions(clouds,count,scratch,26,out,eps,ambient) { return false }
+    for k in 0..26u64 { t.links.write_at(7*(26*i+k)+4,out.read_at(k*4)) }
+    true
+}

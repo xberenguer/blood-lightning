@@ -14,13 +14,18 @@ def elements(t,sources,radius=1.,ambient=0.):
     phi=analytic((.5*(start+end)).T,sources,ambient)[0]
     return np.c_[start,end,np.full(len(start),radius),phi]
 
-def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis=None):
+def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis=None,local=None,permission=None):
     xyz=t.xyz
     assert len(np.unique(xyz,axis=0))==len(xyz)
     directions=DIR if basis is None else DIR@basis
-    ends=(xyz[:,None,:]+directions[None,:,:]*h).reshape(-1,3)
+    if local is None:
+        ends=(xyz[:,None,:]+directions[None,:,:]*h).reshape(-1,3)
+        lengths=np.tile(np.linalg.norm(DIR,axis=1)*h,len(xyz))
+    else:
+        assert local.shape==(len(xyz),26,3) and permission is not None
+        ends=(xyz[:,None,:]+local*h).reshape(-1,3)
+        lengths=np.linalg.norm(local.reshape(-1,3),axis=1)*h
     centers=np.repeat(xyz,26,axis=0)+ends
-    lengths=np.tile(np.linalg.norm(DIR,axis=1)*h,len(xyz))
     bg=analytic(ends.T,sources,0.)[0]
     np.testing.assert_allclose(t.nodes[:,3],analytic(xyz.T,sources,0.)[0],atol=1e-5,rtol=1e-10)
     panels=elements(t,sources,radius)
@@ -37,7 +42,10 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis
             neutral=abs(charges.sum())/max(abs(charges).sum(),1e-11)
             assert rel<1.e-9 and neutral<1.e-10,(i,rel,neutral)
             err.append((rel,neutral))
-            possible&=np.linalg.norm(centers-xyz[i]-xyz[t.parent[i]],axis=1)>.5*h
+            if permission is None:
+                possible&=np.linalg.norm(centers-xyz[i]-xyz[t.parent[i]],axis=1)>.5*h
+            else:
+                possible&=permission(t,ends,i,h)
         else:
             v=t.nodes[0,3];q=np.array([])
             assert t.parent[0]==-1 and t.charges(1).size==0
