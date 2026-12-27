@@ -23,6 +23,10 @@ def check():
     run("leader_study.py")
     run("radius_check.py")
     run("tilt_check.py")
+    run("wire_check.py")
+    run("segments_check.py")
+    run("segments_study.py")
+    run("frozen.py")
     run("heidler.py")
     if args.santis:
         here = args.santis.resolve()

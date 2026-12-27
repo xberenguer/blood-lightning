@@ -1,0 +1,164 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blood Lightning · Charge and branches</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101418;color:#eef5fa;font:16px/1.42 system-ui,sans-serif;color-scheme:dark;font-variant-numeric:tabular-nums}
+main{max-width:1400px;margin:auto;padding:23px 3.4vw}header,nav,.row,footer,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between}
+header{font-size:13px;letter-spacing:1px;font-weight:600;color:#a9bbcc}a,b,.blue{color:#8aceff}.gold{color:#ffd18b}
+h1{font-size:clamp(28px,3.3vw,43px);line-height:1.13;letter-spacing:-.04em;margin:12px 0 5px}h2{font-size:22px;letter-spacing:-.022em;margin:0 0 4px}p{color:#bfccd9;margin:0 0 13px}small,footer,output{font-size:14px;color:#acbecd}
+select,button{font:inherit;font-size:15px;cursor:pointer;color:#eef5fa;background:#1c2934;border:1px solid #42576b;border-radius:7px;padding:6px 10px;max-width:100%}
+input{accent-color:#8aceff;flex:1;min-width:80px}nav{padding:2px 0 14px}
+.cards,.split{display:grid;gap:16px;grid-template-columns:repeat(3,1fr)}.split{grid-template-columns:1fr 1fr;gap:30px}
+figure{margin:0;min-width:0;background:#18212a;border-radius:10px;overflow:hidden}
+canvas,img{display:block;width:100%;background:#080e15}canvas{aspect-ratio:1.34;cursor:grab;touch-action:none}img{object-fit:cover;aspect-ratio:1.34}canvas:active{cursor:grabbing}
+[hidden]{display:none!important}
+figcaption{padding:10px 14px;font-size:17px;font-weight:600}
+.measure{font-size:15px;padding:9px 14px;display:flex;justify-content:space-between;gap:3px}
+.controls{margin:14px 0 10px;justify-content:start}.controls button:first-child{min-width:90px}
+output{min-width:113px}section,footer{border-top:1px solid #344450;padding:17px 0 6px;margin-top:16px}
+table{width:100%;border-collapse:collapse;line-height:1.4;margin:5px 0 10px}
+tr{border-bottom:1px solid #303f4d}th,td{text-align:right;padding:6px 4px}th{font-size:14px;font-weight:500;color:#adc2d3}th:first-child,td:first-child{text-align:left}
+tr.best{background:#1a3244}#fixed{aspect-ratio:2.4;border-radius:9px;margin-top:10px}
+article,section>div{min-width:0}
+#finding{margin-top:11px;color:#cae6f8}
+@media(max-width:970px){.measure{font-size:14px;padding:8px;flex-wrap:wrap}figcaption{padding:8px 10px}.split{grid-template-columns:1fr;gap:14px}.cards{gap:9px}table{font-size:15px}}
+@media(max-width:745px){main{padding:16px}.cards{grid-template-columns:1fr}nav{justify-content:start;gap:9px}figure{max-width:540px;width:100%;margin:auto}.measure{font-size:16px}th,td{font-size:13px;padding:5px 2px}button,select{font-size:14px}.controls{gap:6px}output{min-width:90px;font-size:12px}.controls button:first-child{min-width:68px}}
+@media(max-width:510px){table{display:block;max-width:100%;overflow-x:auto}th,td{padding:5px 4px}select{min-width:0}section>div{max-width:100%}}
+</style>
+<main>
+<header><b>BLOOD LIGHTNING &nbsp; / &nbsp; NUMERICAL TESTS</b><span>224 GROWTH RUNS &nbsp; · &nbsp; 16 FIXED SHAPES</span></header>
+<h1>Same storm, different step sizes</h1>
+<p>Blood grows branches between two charged regions. Compare the first 10 km of total growth with the same random draws and the same view.</p>
+<nav><select id="mode" aria-label="Charge model"><option value="line2">Line charge · 2 elements per link</option><option value="line1">Line charge · 1 element per link</option><option value="mixed">Line charge · 50 m axial elements</option><option value="scaled">Point charge · radius scales with grid</option><option value="fixed">Point charge · 20 m radius</option></select>
+<small id="legend">Drag to rotate all three · White marks the latest link</small><button id="view">Wallpaper view</button></nav>
+<div class="cards" id="grid"></div>
+<div class="controls"><button id="play">Replay</button><input type="range" id="slider" aria-label="Total distance" max="100" value="100"><output id="length">10.0 km target</output><button id="reset">Reset</button></div>
+<small id="caption"></small>
+<section class="split">
+<div><h2>Does the height stay the same?</h2>
+<p>These are medians across 16 runs per grid. Each run ends when the combined length of all branches first reaches 10 km.</p>
+<table><thead><tr><th>Grid</th><th>Total</th><th>Height span</th><th>Forks</th><th>Charge (+)</th></tr></thead><tbody id="outcomes"></tbody></table></div>
+<div><h2>What changes when we halve the step?</h2>
+<p id="effect"></p><p id="finding"></p>
+<small>Each grid allows 26 directions. A finer grid gives a branch more chances to split per kilometre. All 224 runs could still grow at the cutoff.</small></div>
+</section>
+<section class="split" id="frozen">
+<div><h2>Freeze the shape and recalculate the charge</h2>
+<p>With the same 64 links in place, compare each calculation to eight elements per link. The table shows median differences across 16 trees.</p>
+<table><thead><tr><th>Elements</th><th>Charge (+)</th><th>Probability shift¹</th><th>Same link</th></tr></thead><tbody id="variation"></tbody></table>
+<small>¹ Total variation measures how much probability shifts between possible links. Eight elements give a numerical reference. This test cannot tell us where a real flash would go.</small></div>
+<div><div class="row"><select id="shape" aria-label="Fixed tree"></select><span><span class="gold">4 elements</span> &nbsp; <span class="blue">8 elements</span></span></div>
+<canvas width="1080" height="450" id="fixed" tabindex="0" aria-label="Rotate the same tree and inspect two choices for the next link"></canvas>
+<div id="decision"></div></div>
+</section>
+<section><div class="row"><h2>Check against an exact electrical solution</h2><div class="row"><select id="radius" aria-label="Widest radius"><option value="1">1 m radius</option><option value="0.5">0.5 m radius</option><option value="0.1">0.1 m radius</option></select><select id="number" aria-label="Interval count"></select></div></div>
+<p>A 2 km long, tapered conductor in a uniform electric field. The numbers are errors relative to the exact solution. Distances start at the tip.</p>
+<table><thead><tr><th>Charge model</th><th>Dipole</th><th>1 m</th><th>10 m</th><th>50 m</th><th>100 m</th></tr></thead><tbody id="truth"></tbody></table>
+<small>The dipole describes how far the two signs of charge separate, weighted by charge. The line solver uses the known surface radius. Both point rules use an artificial radius of 35% of the spacing. This checks a mathematical test shape, separate from the branching experiments.</small>
+</section>
+<footer><span>Blood · Synthetic electric fields · No physical clock</span><a href="https://arxiv.org/pdf/1801.09990#page=2">Ellipsoid reference · Biswas</a><a href="https://doi.org/10.1002/2016JD026206">Numerical limits · Skeltved et al.</a></footer>
+</main>
+<script>
+const [sets,truth,stats,examples]=DATA_HERE,$=id=>document.getElementById(id),blue='#8aceff',gold='#ffd18b'
+sets.mixed[0]=sets.line1[0];sets.mixed[1]=sets.line2[1]
+const pct=v=>(v*100).toFixed(3)+'%',row=(a,c='')=>'<tr class="'+c+'">'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
+let group,sky=false,angle=23,timer=0
+$('variation').innerHTML=stats.map(([n,c,t,s])=>row([n,pct(c),pct(t),s+' / 16'])).join('')
+$('number').innerHTML=[8,16,32,64,128,256].map(n=>'<option value="'+n+'">'+n+' intervals</option>').join('')
+$('number').value='128'
+function table(){
+ $('truth').innerHTML=truth.filter(v=>v[0]==+$('radius').value&&v[1]==+$('number').value).map(v=>row([{nodes:'At nodes',centers:'At centers',line:'Along lines'}[v[7]],...v.slice(2,7).map(pct)],v[7]=='line'?'best':'')).join('')
+}
+$('radius').onchange=table;$('number').onchange=table;table()
+function poster(c,w,h){
+ const ctx=c.getContext('2d');ctx.setTransform(2,0,0,2,0,0);ctx.fillStyle='#080e15';ctx.fillRect(0,0,w,h)
+ const stroke=(a,b,color,width=1)=>{ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle=color;ctx.lineCap='round';ctx.lineWidth=width;ctx.stroke()}
+ const label=(txt,x,y,color='#a4b9ca')=>{ctx.font='13px system-ui';ctx.fillStyle=color;ctx.fillText(txt,x,y)}
+ const dot=(a,color,r=2.4)=>{ctx.beginPath();ctx.arc(...a,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
+ return {stroke,label,dot}
+}
+function xy([x,y,z],w,h,s){
+ const r=angle*Math.PI/180
+ return [w/2+s*(x*Math.cos(r)+y*Math.sin(r)),h/2-s*(z-6000)]
+}
+function chart(r,j,target){
+ const {stroke,label,dot}=poster($('c'+j),402,300)
+ const vertices=r.nodes.map(v=>xy(v,402,300,.068))
+ for(let k=4;k<=8;k++){
+    const y=150-68*(k-6);stroke([52,y],[392,y],'#243342');label(k+' km',10,y+4)
+ }
+ let distance=0,a=1
+ const degree=r.nodes.map(()=>0)
+ while(a<r.nodes.length&&distance<target){
+    const p=r.parent[a],x=r.nodes[a],y=r.nodes[p]
+    distance+=Math.hypot(...x.map((v,d)=>v-y[d]))
+    degree[a]++;degree[p]++
+    const color=r.positive[a]?gold:blue
+    stroke(vertices[a],vertices[p],color+'20',5)
+    stroke(vertices[a],vertices[p],color,1.85);a++
+ }
+ const z=r.nodes.slice(0,a).map(v=>v[2])
+ if(a>1){stroke(vertices[a-1],vertices[r.parent[a-1]],'#fff',2.4);dot(vertices[a-1],'white',3)}
+ dot(vertices[0],'white');label(Math.round(angle)+'°',350,34)
+ $('stats'+j).innerHTML='<span><b>'+((Math.max(...z)-Math.min(...z))/1000).toFixed(2)+' km</b> tall</span><span>'+degree.filter(d=>d>=3).length+' forks</span><span>'+(distance/1000).toFixed(2)+' km total</span>'
+}
+function paint(){
+ const value=+$('slider').value
+ $('length').textContent=(value/10).toFixed(1)+' km target'
+ group.forEach((r,j)=>chart(r,j,value*100))
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent=$('slider').value=='100'?'Replay':'Play'}
+function load(){
+ angle=23;group=sets[$('mode').value];$('slider').value=100;stop()
+ $('grid').innerHTML=group.map((r,j)=>'<figure><figcaption class="row">'+r.grid+' m grid<small>'+(r.parts?(r.parts==1?'1 element':r.parts+' elements')+' / link':r.radius+' m radius')+'</small></figcaption><canvas id="c'+j+'" width="804" height="600" aria-label="Rotate '+r.grid+' m grid" tabindex="0"></canvas><img id="i'+j+'" hidden src="'+r.image+'" alt="Blood render of the final tree"><div class="measure" id="stats'+j+'"></div></figure>').join('')
+ group.forEach((r,j)=>rotate($('c'+j),false))
+ $('outcomes').innerHTML=group.map(r=>row([r.grid+' m',(r.length/1000).toFixed(2)+' km',(r.span/1000).toFixed(3)+' km',r.forks,r.charge.toFixed(2)+' C'])).join('')
+ const [fine,mid]=group,change=k=>Math.abs((fine[k]/mid[k]-1)*100).toFixed(1)+'%'
+ $('effect').textContent='Going from 100 m to 50 m changes the median vertical span by '+change('span')+' and the median positive charge by '+change('charge')+'.'
+ $('finding').textContent='The target was below 10% for both. The geometry is still too sensitive to the step size.'
+ view();paint()
+}
+function view(){
+ group.forEach((r,j)=>{$('c'+j).hidden=sky;$('i'+j).hidden=!sky})
+ $('view').textContent=sky?'Show growth':'Wallpaper view'
+ $('legend').textContent=sky?'Final simulated shapes · Fixed camera and light':'Drag to rotate all three · White marks the latest link'
+ $('caption').textContent=sky?'Seed 13010. Blood draws these calculated paths into one sky with illustrative brightness and glow. The live wallpaper is unchanged.':'Seed 13010. Gold marks positive fields and blue marks negative fields at each step. The slider advances total distance in whole links. Playback speed is arbitrary.'
+ document.querySelector('.controls').hidden=sky
+}
+$('view').onclick=()=>{sky=!sky;$('slider').value=100;stop();view();paint()}
+$('mode').onchange=load
+$('slider').oninput=()=>{stop();paint()}
+$('reset').onclick=()=>{angle=23;$('slider').value=0;stop();paint()}
+$('play').onclick=()=>{if(timer){stop();return}if(+$('slider').value==100)$('slider').value=0
+ paint();$('play').textContent='Pause'
+ timer=setInterval(()=>{$('slider').value=+$('slider').value+1;paint();if(+$('slider').value==100)stop()},70)}
+let fixedAngle=23
+function rotate(c,fix){
+ let down
+ function move(a){a=(a%360+360)%360;if(fix){fixedAngle=a;revisit()}else{angle=a;paint()}}
+ const get=()=>fix?fixedAngle:angle
+ c.onpointerdown=e=>{down=[get(),e.clientX];c.setPointerCapture(e.pointerId)}
+ c.onpointermove=e=>{if(down)move(down[0]+(e.clientX-down[1])*.72)}
+ c.onlostpointercapture=()=>down=null
+ c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){move(get()+(e.key==='ArrowRight'?10:-10));e.preventDefault()}}
+}
+const same=r=>String(r.selected[2])===String(r.selected[3])
+$('shape').innerHTML=examples.map((r,i)=>'<option value="'+i+'">Tree '+(i+1)+' · '+(same(r)?'same':'different')+' link</option>').join('')
+$('shape').value=examples.findIndex(r=>!same(r))
+function revisit(){
+ const r=examples[+$('shape').value],{stroke,label,dot}=poster($('fixed'),540,225)
+ const coords=r.xyz.concat(r.selected.slice(2).map(d=>d.slice(1)))
+ const heights=coords.map(p=>p[2]),z0=Math.min(...heights),z1=Math.max(...heights)
+ const scale=Math.min(174/(z1-z0),224/Math.max(...coords.map(p=>Math.hypot(p[0],p[1]))))
+ const map=([x,y,z])=>[270+(x*Math.cos(fixedAngle*Math.PI/180)+y*Math.sin(fixedAngle*Math.PI/180))*scale,112.5-(z-(z0+z1)/2)*scale]
+ const pts=coords.map(map)
+ for(let i=1;i<65;i++)stroke(pts[i],pts[r.parents[i]],'#9bb2c9',1.6)
+ for(let j=0;j<2;j++){
+   const p=pts[r.selected[j+2][0]],end=pts[65+j],col=j?blue:gold
+   stroke(p,end,col,j?3:7);dot(end,col,j?3.5:6)
+ }
+ dot(pts[0],'white',3);label('Seed '+r.seed,14,21);label('Drag to rotate',430,205)
+ $('decision').textContent=same(r)?'Both calculations picked the same next link.':'The same draw picked different links on this tree.'
+}
+$('shape').onchange=()=>{fixedAngle=23;revisit()}
+rotate($('fixed'),true);load();revisit()
+</script></html>

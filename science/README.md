@@ -14,16 +14,43 @@ python -B fetch.py out/records
 python -B check.py out/records/TELEX_raw.zip --santis out/records
 ```
 
-The first command runs the analytical checks and synthetic channel studies offline. For the two channel reports also run `python -B leader_render.py`, `python -B leader_report.py` and `python -B tilt_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
+The first command runs the analytical checks and synthetic channel studies offline. To reproduce the three channel reports, run `python -B leader_render.py`, `python -B leader_report.py`, `python -B tilt_report.py` and `python -B wire_report.py` in that order. The renderer uses a temporary copy of the parent project on ARM64 Linux. The optional fetch retrieves about 7.7 MB from the two open Zenodo deposits and verifies SHA-256 digests. It requests two byte ranges for the current instead of the full 240 MB file. The third command runs all checks offline. Keep records and generated files out of Git. The current recording and camera files have attribution and share-alike requirements. The HTML reports are self-contained and their external references are ordinary links.
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Charge and branches.html | wire.csv, segment-study.csv, wire-frozen.csv | Exact tapered body, electrical resolution on identical branches and growth across grid sizes |
 | Growing a leader.html | leader-verify.csv, leader-sensitivity.csv, leader-radius.csv | Charge conservation, branch selection, resolution and charge representation |
 | Upward paths.html | leader-tilt.csv | Inclination in synthetic storms and six radio-mapped flashes |
 | Flight 41.html | predictions.csv, sources.csv, flight41.csv, bands.csv, pairs.csv, magnitudes.csv, strength.csv | Vertical field, total and horizontal strength, sensitivity and a label-hidden diagnostic |
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## What improved when the charge was spread along lines?
+
+[Exact conductor](WIRE.md) · [Growth design](SEGMENTS.md) · [Fixed shapes](FROZEN.md) · [Line integration in Blood](src/wire.blood) · [Growth in Blood](src/segments.blood)
+
+The field executable now supports two additional calculations. WIR1 solves for charge and a shared potential on prescribed segments. SGM1 redistributes charge while links grow. It uses one, two or four constant-density elements per link, an incremental triangular factorization for unequal segments, exact integrals of the reduced line kernel, and a grounded image. It checks that the elements are sufficiently long relative to the test radius and rejects bad pivots. Element charge histories remain available after each iteration. The compact wallpaper stays independent.
+
+**Straight conductor.** The ideal test is a 2 km prolate spheroid in a uniform field. For the exact exterior solution see [Biswas, equation 12](https://arxiv.org/pdf/1801.09990#page=2). The earlier point approximation has an artificial radius proportional to spacing. The line calculation has access to the test body's true radius at each midpoint. It solves the charge without seeing the exact density. Comparisons assess the combined representation and radius change. They do not isolate integration alone. None of the test radii are estimates for real lightning. See [Skeltved et al., appendix A](https://doi.org/10.1002/2016JD026206) for limits of reduced formulations.
+
+At 128 and 256 intervals the line method passed both 1% targets at all three radii. The worst dipole and field errors at 128 were below 0.005% and 0.023% respectively at the specified 50 m evaluation distance. The worst field error at 1 m was 0.533%. At 256 intervals the corresponding 1 m error was 0.214%. Independent endpoint-distance integrals and a dense solve gave a maximum relative charge discrepancy below 5.6 × 10⁻¹⁴. Ground reflection, sign, scaling, endpoint order and constant-voltage checks passed, as did 12 rejections. This is numerical verification.
+
+**Growing discharges.** All 189 choices in three small test trees agreed with an independent replay. For the 224 runs in the sensitivity study the median absolute difference between the paired 200 and 50 m runs was as follows. The 50 m nominal electrical element case reuses existing runs at one, two and four elements per link as the growth interval increases.
+
+| Model | Vertical span | Positive charge | Fork count |
+|---|---:|---:|---:|
+| LDR1 scaled radius | 1,350 m | 4.256 C | 29 |
+| LDR1 fixed radius | 900 m | 0.936 C | 28 |
+| SGM1 one element | 1,250 m | 1.619 C | 29.5 |
+| SGM1 two elements | 1,250 m | 1.642 C | 30.5 |
+| SGM1 nominal 50 m elements | 1,375 m | 1.684 C | 29.5 |
+
+**The growth trial failed.** Two elements per link failed to beat both controls on any of the three metrics. From 100 to 50 m steps, median span changed 31.25% and positive charge 47.68%, above the 10% limits. All 224 runs crossed the 10 km length target with growth still possible. A step limit has no physical interpretation as a final flash. The replay uses seed 13010 at the same scale. The projected paths show the effect in the wallpaper renderer. Brightness and atmosphere remain illustrative.
+
+**Fixed branches.** On 16 more synthetic trees, varying only charge resolution gave much smaller differences. Four versus eight elements per link changed positive charge by 0.248% and the probability distribution of the next link by 0.053% in median total variation. Worst values were 0.296% and 0.075% respectively. Four elements met the 1% goals. The identical random quantile still chose a different link on three trees because small shifts can cross a boundary between cumulative weights. Eight elements provide a numerical comparison only.
+
+Next test whether repeated opportunities for a fork at every grid node explain the growth failure. Separate the physical distance for advancing or splitting a leader from numerical spacing and compare orientations off the 26-direction grid. Freeze tests before choosing parameters. The six earlier radio paths remain descriptive. None of the sensitivity or agreement metrics are physical validation.
 
 ## Growing a channel in a prescribed field
 
@@ -45,7 +72,7 @@ The independent dense solve reproduced all 190 choices in two 96-node tests plus
 
 **32 new paths, examined at two lengths.** [Lyu et al. 2016, Table 1](https://doi.org/10.1002/2016GL069267) report six upward leaders with a median overall tilt of 14° and a median of the individual paths’ mean segment inclinations of 30°. At 256 nodes the corresponding sampled values were 19.4° and 43.7° for the vertically aligned sources and 32.2° and 43.2° after shifting the upper region 1 km east. All 16 runs in each group qualified at a 265 m sampling distance. At 96 nodes only 6 and 3 did. In the aligned case changing sampling distance from 200 to 350 m moved median segment tilt from 46.5° to 37.5° with 16 and 14 qualifying runs respectively. Pulse locations are irregular, and actual cloud charges are unknown. This is an exploratory discrepancy, unsuitable as an accuracy score.
 
-Next separate direction selection and branch formation from the numerical spacing. Require stability under refinement before interpreting differences with respect to physical length. Compare radio observables at a common resolution. Preserve the independent balloon tests.
+Use these first LDR1 results as frozen controls for the segment experiments above. Keep independent balloon tests separate.
 
 ## Electric field
 

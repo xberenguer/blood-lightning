@@ -1,0 +1,149 @@
+namespace storm
+
+// One straight element per row. a.xyz, b.xyz, test radius and external
+// voltage at the midpoint. Each unknown is total charge / (4 pi epsilon).
+@derive(Copy)
+pub struct Wire {
+    n:u64, ground:bool, rows:std.ffi.MutPtr<f64>,
+    lu:std.ffi.MutPtr<f64>, ones:std.ffi.MutPtr<f64>,
+    bias:std.ffi.MutPtr<f64>, q:std.ffi.MutPtr<f64>
+}
+
+pub fn wire_space(n:u64,ground:bool,base:u64) -> Wire needs { std.Unsafe } {
+    let rows=std.ffi.MutPtr.from_raw<f64>(base)
+    let lu=std.ffi.MutPtr.from_raw<f64>(base+8*8*n)
+    let ones=std.ffi.MutPtr.from_raw<f64>(lu.raw()+8*n*n)
+    let bias=std.ffi.MutPtr.from_raw<f64>(ones.raw()+8*n)
+    let q=std.ffi.MutPtr.from_raw<f64>(bias.raw()+8*n)
+    Wire { n,ground,rows,lu,ones,bias,q }
+}
+
+// Integrate the potential of a uniformly charged segment. The cross product
+// avoids subtracting two large squared distances near the axis.
+priv fn kernel(w:Wire,j:u64,x:f64,y:f64,z:f64,r:f64) -> f64 needs { Host,std.Unsafe } {
+    let a=8*j
+    let ax=w.rows.read_at(a)
+    let ay=w.rows.read_at(a+1)
+    let az=w.rows.read_at(a+2)
+    let dx=w.rows.read_at(a+3)-ax
+    let dy=w.rows.read_at(a+4)-ay
+    let dz=w.rows.read_at(a+5)-az
+    let vx=x-ax
+    let vy=y-ay
+    let vz=z-az
+    let length=Host.root(dx*dx+dy*dy+dz*dz)
+    let u=(vx*dx+vy*dy+vz*dz)/length
+    let cx=vy*dz-vz*dy
+    let cy=vz*dx-vx*dz
+    let cz=vx*dy-vy*dx
+    let d=Host.root(r*r+(cx*cx+cy*cy+cz*cz)/(length*length))
+    (Host.inverse_sinh(u/d)-Host.inverse_sinh((u-length)/d))/length
+}
+
+pub fn wire_effect(w:Wire,j:u64,x:f64,y:f64,z:f64,r:f64) -> f64 needs { Host,std.Unsafe } {
+    let v=kernel(w,j,x,y,z,r)
+    if w.ground { v-kernel(w,j,x,y,-z,r) } else { v }
+}
+
+priv fn entry(w:Wire,i:u64,j:u64) -> f64 needs { Host,std.Unsafe } {
+    let k=i*8
+    let x=(w.rows.read_at(k)+w.rows.read_at(k+3))*0.5
+    let y=(w.rows.read_at(k+1)+w.rows.read_at(k+4))*0.5
+    let z=(w.rows.read_at(k+2)+w.rows.read_at(k+5))*0.5
+    wire_effect(w,j,x,y,z,w.rows.read_at(k+6))
+}
+
+// Extend LU by one column and row. No symmetry assumption for unequal
+// lengths or target radii. Reject near-zero pivots rather than regularize.
+pub fn wire_append(w:Wire,i:u64) -> bool needs { Host,std.Unsafe } {
+    let p=i*8
+    let l2=0.0f64
+    for j in 0..3u64 {
+        let a=w.rows.read_at(p+j)
+        let b=w.rows.read_at(p+3+j)
+        if !(std.f64.abs(a)<=1.0e7 && std.f64.abs(b)<=1.0e7) { return false }
+        if w.ground && j==2 && (a<=0.0 || b<=0.0) { return false }
+        l2+=(a-b)*(a-b)
+    }
+    let r=w.rows.read_at(p+6)
+    let phi=w.rows.read_at(p+7)
+    if !(r>=1.0e-6 && l2>=16.0*r*r && l2<=1.0e12 && std.f64.abs(phi)<=1.0e15) { return false }
+    let k=i*w.n
+    let reference=entry(w,i,i)
+    let diag=reference
+    let u=1.0f64
+    let v=phi-w.rows.read_at(7)
+    for j in 0..i {
+        let row=j*w.n
+        let lo=entry(w,i,j)
+        let up=entry(w,j,i)
+        for m in 0..j {
+            lo-=w.lu.read_at(k+m)*w.lu.read_at(m*w.n+j)
+            up-=w.lu.read_at(row+m)*w.lu.read_at(m*w.n+i)
+        }
+        lo/=w.lu.read_at(row+j)
+        w.lu.write_at(k+j,lo)
+        w.lu.write_at(row+i,up)
+        diag-=lo*up
+        u-=lo*w.ones.read_at(j)
+        v-=lo*w.bias.read_at(j)
+    }
+    if !(reference>0.0 && diag>1.0e-11*reference) { return false }
+    w.lu.write_at(k+i,diag)
+    w.ones.write_at(i,u)
+    w.bias.write_at(i,v)
+    true
+}
+
+// Solve A q = V 1 - phi, sum(q) = 0. Reuse one q vector and scratch.
+pub fn wire_solve(w:Wire,count:u64,scratch:std.ffi.MutPtr<f64>) -> f64 needs { Host,std.Unsafe } {
+    let sum=0.0f64
+    let offset=0.0f64
+    for j in 0..count {
+        let i=count-j-1
+        let k=i*w.n
+        let x=w.ones.read_at(i)
+        let y=w.bias.read_at(i)
+        for m in (i+1)..count {
+            let v=w.lu.read_at(k+m)
+            x-=v*scratch.read_at(m)
+            y-=v*w.q.read_at(m)
+        }
+        x/=w.lu.read_at(k+i)
+        y/=w.lu.read_at(k+i)
+        scratch.write_at(i,x)
+        w.q.write_at(i,y)
+        sum+=x
+        offset+=y
+    }
+    let shift=offset/sum
+    for i in 0..count {
+        w.q.write_at(i,shift*scratch.read_at(i)-w.q.read_at(i))
+    }
+    w.rows.read_at(7)+shift
+}
+
+// WIR1 request for a fixed geometry. Return common voltage then charge in C.
+pub fn wire_request(n:u64,eps:f64,ground:u64,h:f64,o:f64,t:f64,e:f64) -> u8 needs { Host,std.Unsafe } {
+    if n<1 || n>512 || ground>1 || !(eps>=1.0e-14 && eps<=1.0) { return 2 }
+    if h!=0.0 || o!=0.0 || t!=0.0 || e!=0.0 { return 2 }
+    let base=Host.alloc(n*n+12*n+1,8)
+    if base==0 { return 4 }
+    defer { Host.release(base) }
+    if !transfer(base,n*64,false) { return 2 }
+    let wire=wire_space(n,ground==1,base)
+    for i in 0..n {
+        if !wire_append(wire,i) { return 2 }
+    }
+    let out=std.ffi.MutPtr.from_raw<f64>(wire.q.raw()+8*n)
+    let v=wire_solve(wire,n,out)
+    if !(std.f64.abs(v)<=1.0e18) { return 2 }
+    out.write_at(0,v)
+    for i in 0..n {
+        let q=wire.q.read_at(i)*(12.566370614359172*eps)
+        if !(std.f64.abs(q)<=1.0e20) { return 2 }
+        out.write_at(i+1,q)
+    }
+    if !transfer(out.raw(),(n+1)*8,true) { return 5 }
+    0
+}

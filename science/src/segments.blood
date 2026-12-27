@@ -1,0 +1,167 @@
+namespace storm
+
+// Growth nodes and electrical subdivisions are independent. Cache only
+// geometric coefficients. All charge and candidate weights change each step.
+priv struct Branches {
+    t:Tree, wire:Wire, parts:u64, cache:std.ffi.MutPtr<f64>,
+    cloud:std.ffi.MutPtr<f64>, count:u64, eps:f64, ambient:f64,
+    tmp:std.ffi.MutPtr<f64>, rhs:std.ffi.MutPtr<f64>
+}
+
+priv fn add_edge(b:Branches,i:u64) -> bool needs { Host,std.Unsafe } {
+    let t=b.t
+    let parent=t.sites.read_at(i*9+4).to_u64()
+    for p in 0..b.parts {
+        let m=(i-1)*b.parts+p
+        for d in 0..3u64 {
+            let a=t.sites.read_at(parent*9+d)
+            let step=(t.sites.read_at(i*9+d)-a)/b.parts.to_f64()
+            b.wire.rows.write_at(8*m+d,a+p.to_f64()*step)
+            b.wire.rows.write_at(8*m+3+d,a+(p+1).to_f64()*step)
+            b.tmp.write_at(3*p+d,a+(p.to_f64()+0.5)*step)
+        }
+        b.wire.rows.write_at(8*m+6,t.scale)
+    }
+    let sampled=std.ffi.MutPtr.from_raw<f64>(b.tmp.raw()+8*3*b.parts)
+    if !sample_regions(b.cloud,b.count,b.tmp,b.parts,sampled,b.eps,b.ambient) { return false }
+    for p in 0..b.parts {
+        let m=(i-1)*b.parts+p
+        b.wire.rows.write_at(8*m+7,sampled.read_at(p*4))
+        if !wire_append(b.wire,m) { return false }
+    }
+    let v=wire_solve(b.wire,i*b.parts,b.rhs)
+    if !(std.f64.abs(v)<=1.0e18) { return false }
+    t.sites.write_at(i*9+6,v)
+    true
+}
+
+// Unit lattice edges meet only at a common endpoint or a common midpoint.
+// Compare a new potential link against the newly occupied points and edges.
+priv fn collides(t:Tree,j:u64,m:u64) -> bool needs { std.Unsafe } {
+    let d2=0.0f64
+    let mid=0.0f64
+    let parent=if m==0 { 0u64 } else { t.sites.read_at(m*9+4).to_u64() }
+    for k in 0..3u64 {
+        let d=t.links.read_at(j*7+k)-t.sites.read_at(m*9+k)
+        let e=d+t.sites.read_at((j/26)*9+k)-t.sites.read_at(parent*9+k)
+        d2+=d*d
+        mid+=e*e
+    }
+    d2<t.h*t.h*0.25 || (m>0 && mid<t.h*t.h*0.25)
+}
+
+priv fn choose_segment(b:Branches,i:u64,threshold:f64,draw:f64) -> bool needs { Host,std.Unsafe } {
+    let t=b.t
+    let voltage=t.sites.read_at(9*i+6)
+    let sum=0.0f64
+    let choices=0u64
+    let last=0u64
+    for j in 0..(26*(i+1)) {
+        let a=7*j
+        let len=t.links.read_at(a+3)
+        if len==0.0 { continue }
+        let start=if j/26==i { 0u64 } else { i }
+        let closed=for m in start..(i+1) {
+            if collides(t,j,m) { break true }
+        } else { false }
+        if closed {
+            t.links.write_at(a+3,0.0)
+            continue
+        }
+        let x=t.links.read_at(a)
+        let y=t.links.read_at(a+1)
+        let z=t.links.read_at(a+2)
+        let k=j*b.wire.n
+        let first=if start==0 { 0u64 } else { (start-1)*b.parts }
+        for m in first..(i*b.parts) {
+            b.cache.write_at(k+m,wire_effect(b.wire,m,x,y,z,t.scale))
+        }
+        let drop=voltage-t.links.read_at(a+4)
+        for m in 0..(i*b.parts) {
+            drop-=b.cache.read_at(k+m)*b.wire.q.read_at(m)
+        }
+        let field=drop/len
+        let weight=std.num.max(0.0,std.f64.abs(field)-threshold)
+        t.links.write_at(a+5,field)
+        t.links.write_at(a+6,weight)
+        if weight>0.0 { sum+=weight; choices+=1; last=j }
+    }
+    draw_link(t,i,choices,sum,last,draw)
+}
+
+priv fn discharge(b:Branches,tape:std.ffi.MutPtr<f64>,history:std.ffi.MutPtr<f64>,
+                  threshold:f64) -> u64 needs { Host,std.Unsafe } {
+    let t=b.t
+    if !sample_regions(b.cloud,b.count,t.sites,1,b.tmp,b.eps,b.ambient) { return 0 }
+    t.sites.write_at(3,b.tmp.read_at(0))
+    t.sites.write_at(4,-1.0)
+    t.sites.write_at(6,b.tmp.read_at(0))
+    for i in 0..t.n {
+        if i>0 {
+            if !add_edge(b,i) { return 0 }
+            for j in 0..(i*b.parts) {
+                let q=b.wire.q.read_at(j)*(12.566370614359172*b.eps)
+                if !(std.f64.abs(q)<=1.0e20) { return 0 }
+                history.write_at((i*(i-1)/2)*b.parts+j,q)
+            }
+        }
+        if i+1==t.n {
+            t.sites.write_at(9*i+7,-1.0)
+            return t.n
+        }
+        if !candidates(t,i,b.cloud,b.count,b.eps,b.ambient,b.tmp) { return 0 }
+        if !choose_segment(b,i,threshold,tape.read_at(i)) { return i+1 }
+    }
+    0
+}
+
+// SGM1 has the LDR1 header with an absolute radius in metres. Body starts
+// with the subdivision count. History has parts * (used - 1) * used / 2 entries.
+pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
+                       count:u64,ambient:f64) -> u8 needs { Host,std.Unsafe } {
+    if count==0 || count>64 || n<2 || n>256 { return 2 }
+    if !(h>=1.0 && h<=1000.0 && eps>=1.0e-14 && eps<=1.0) { return 2 }
+    if !(threshold>=0.0 && threshold<=1.0e10 && radius>=1.0e-6) { return 2 }
+    let header=Host.alloc(1,8)
+    if header==0 { return 4 }
+    defer { Host.release(header) }
+    if !transfer(header,8,false) { return 2 }
+    let parts=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
+    if parts!=1 && parts!=2 && parts!=4 { return 2 }
+    let cells=(n-1)*parts
+    if cells>512 || radius*parts.to_f64()*4.0>h { return 2 }
+    let words=5*count+3+n-1
+    let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells
+    let base=Host.alloc(size,8)
+    if base==0 { return 4 }
+    defer { Host.release(base) }
+    if !transfer(base,8*words,false) { return 2 }
+    let clouds=std.ffi.MutPtr.from_raw<f64>(base)
+    let tape=std.ffi.MutPtr.from_raw<f64>(base+8*(5*count+3))
+    for j in 0..(n-1) {
+        let r=tape.read_at(j)
+        if !(r>=0.0 && r<1.0) { return 2 }
+    }
+    let sites=std.ffi.MutPtr.from_raw<f64>(base+8*words)
+    for k in 0..3u64 {
+        let pos=clouds.read_at(5*count+k)
+        if !(std.f64.abs(pos)<=1.0e6) || (k==2 && pos<h) { return 2 }
+        sites.write_at(k,pos)
+    }
+    let links=std.ffi.MutPtr.from_raw<f64>(sites.raw()+9*n*8)
+    let tmp=std.ffi.MutPtr.from_raw<f64>(links.raw()+26*n*7*8)
+    let history=std.ffi.MutPtr.from_raw<f64>(tmp.raw()+26*7*8)
+    let wire=wire_space(cells,true,history.raw()+4*n*cells)
+    let rhs=std.ffi.MutPtr.from_raw<f64>(wire.q.raw()+8*cells)
+    let cache=std.ffi.MutPtr.from_raw<f64>(rhs.raw()+8*cells)
+    let tree=Tree { n,h,scale:radius,sites,factor:wire.lu,w:wire.ones,u:wire.bias,q:wire.q,links }
+    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs }
+    let used=discharge(model,tape,history,threshold)
+    if used==0 { return 2 }
+    let meta=std.ffi.MutPtr.from_raw<u64>(base)
+    meta.write_at(0,used)
+    meta.write_at(1,if used<n { 0u64 } else { 1u64 })
+    if !transfer(base,16,true) || !transfer(sites.raw(),used*9*8,true) { return 5 }
+    if !transfer(history.raw(),used*(used-1)*4*parts,true) { return 5 }
+    0
+}

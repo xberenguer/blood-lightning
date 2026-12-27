@@ -62,7 +62,7 @@ priv fn append_charge(t:Tree,i:u64) -> bool needs { Host,std.Unsafe } {
 }
 
 // Seven numbers per directed candidate, with zero length marking a closed site.
-priv fn candidates(t:Tree,i:u64,clouds:std.ffi.MutPtr<f64>,count:u64,
+pub fn candidates(t:Tree,i:u64,clouds:std.ffi.MutPtr<f64>,count:u64,
                    eps:f64,ambient:f64,scratch:std.ffi.MutPtr<f64>) -> bool needs { Host,std.Unsafe } {
     let out=std.ffi.MutPtr.from_raw<f64>(scratch.raw()+26*3*8)
     for k in 0..26u64 {
@@ -116,6 +116,10 @@ priv fn choose_link(t:Tree,i:u64,threshold:f64,quantile:f64) -> bool needs { Hos
         t.links.write_at(r+6,weight)
         if weight>0.0 { sum+=weight; choices+=1; last=j }
     }
+    draw_link(t,i,choices,sum,last,quantile)
+}
+
+pub fn draw_link(t:Tree,i:u64,choices:u64,sum:f64,last:u64,quantile:f64) -> bool needs { std.Unsafe } {
     t.sites.write_at(9*i+7,choices.to_f64())
     t.sites.write_at(9*i+8,sum)
     if choices==0 { return false }
