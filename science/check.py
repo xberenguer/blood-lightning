@@ -39,6 +39,7 @@ def check():
     run("direction_study.py")
     run("direction_score.py")
     run("internal_check.py")
+    run("flow_check.py")
     run("internal_study.py")
     run("internal_score.py")
     run("heidler.py")

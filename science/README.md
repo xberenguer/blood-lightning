@@ -4,6 +4,8 @@ Blood computes the electric field of prescribed charge regions and grows a 3D co
 
 **First results.** The field calculation converges to the analytical answers. The chosen storm model loses to interpolation in every withheld band. The single current pulse fades too quickly. These results do not support forecasting, aircraft or protection design, hazard estimation or certification.
 
+[Electrical relaxation](FLOW.md) now tracks charge, voltage and current over time on a fixed tree, with an interactive intact and broken fork comparison. This experiment runs separately from the growth model.
+
 ## Reproduce the results
 
 Use Blood 0.0.22, Python 3.11 or newer with NumPy, and FFmpeg for the camera. Run in this directory on little-endian Linux. Set BLOOD to the compiler path if needed. The checks compile the two programs in private temporary directories and write files to the ignored out/ folder.
