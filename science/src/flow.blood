@@ -218,55 +218,83 @@ priv fn flow_state(c:Circuit,out:std.ffi.MutPtr<f64>) -> f64 needs { std.Unsafe 
     offset
 }
 
-priv fn flow_snapshots(c:Circuit,body:u64,history:u64,scale:f64,
-                        init:f64,prop:f64,m:u64) -> bool needs { Host,std.Unsafe } {
-    let meta=std.ffi.MutPtr.from_raw<u64>(body)
-    let steps=meta.read_at(0)
-    let node=meta.read_at(1)
-    let w=c.w
-    let n=w.n
-    if node>n { return false }
-    let probe=std.ffi.MutPtr.from_raw<f64>(body+16)
-    let length2=0.0f64
-    for j in 0..3u64 {
-        let x=probe.read_at(j)
-        if !(std.f64.abs(x)<=1.0e7) || (w.ground && j==2 && x<0.0) { return false }
-        let dx=x-probe.read_at(5+node*3+j)
-        length2+=dx*dx
+// A descriptor holds the propagation sign, vertex, target xyz and two
+// ambient voltages. Cache each distance, seed field and potential row
+// once. All probes see exactly the same charge and junction voltages.
+@derive(Copy)
+priv struct Rays {
+    count:u64, records:u64, rows:std.ffi.MutPtr<f64>
+}
+
+priv fn flow_probes(w:Wire,xyz:std.ffi.MutPtr<f64>,r:Rays,scale:f64) -> bool needs { Host,std.Unsafe } {
+    for k in 0..r.count {
+        let raw=r.records+56*k
+        let tag=std.ffi.MutPtr.from_raw<u64>(raw)
+        let node=tag.read_at(1)
+        if tag.read_at(0)>2 || node>w.n { return false }
+        let target=std.ffi.MutPtr.from_raw<f64>(raw+16)
+        let length2=0.0f64
+        for j in 0..3u64 {
+            let x=target.read_at(j)
+            if !(std.f64.abs(x)<=1.0e7) || (w.ground && j==2 && x<0.0) { return false }
+            let dx=x-xyz.read_at(node*3+j)
+            length2+=dx*dx
+        }
+        if !(length2>=1.0e-12 && length2<=1.0e12) { return false }
+        if !(std.f64.abs(target.read_at(3))<=1.0e15 && std.f64.abs(target.read_at(4))<=1.0e15) { return false }
+        let dist=Host.root(length2)
+        let at=k*(w.n+2)
+        r.rows.write_at(at,dist)
+        r.rows.write_at(at+1,(target.read_at(3)-target.read_at(4))/dist)
+        for i in 0..w.n {
+            let v=wire_effect(w,i,target.read_at(0),target.read_at(1),target.read_at(2),w.rows.read_at(6))
+            r.rows.write_at(at+2+i,v/scale)
+        }
     }
-    if !(length2>=1.0e-12 && length2<=1.0e12) { return false }
-    if !(std.f64.abs(probe.read_at(3))<=1.0e15 && std.f64.abs(probe.read_at(4))<=1.0e15) { return false }
-    let dist=Host.root(length2)
-    let seed=(probe.read_at(3)-probe.read_at(4))/dist
-    // One-way potential at an off-channel site. Reuse the first column
-    // of the wire geometry only after all of its integrals are evaluated.
-    for j in 0..n {
-        let k=wire_effect(w,j,probe.read_at(0),probe.read_at(1),probe.read_at(2),w.rows.read_at(6))
-        w.rows.write_at(j*8,k/scale)
+    true
+}
+
+priv fn flow_observe(c:Circuit,r:Rays,out:std.ffi.MutPtr<f64>,offset:f64,
+                     init:f64,prop:f64) needs { std.Unsafe } {
+    let n=c.w.n
+    let u=std.ffi.MutPtr.from_raw<f64>(out.raw()+16*n)
+    for k in 0..r.count {
+        let raw=r.records+56*k
+        let tag=std.ffi.MutPtr.from_raw<u64>(raw)
+        let sense=tag.read_at(0)
+        let node=tag.read_at(1)
+        let source=k*(n+2)
+        let at=5*n+4+5*k
+        let seed=r.rows.read_at(source+1)
+        out.write_at(at+2,seed)
+        out.write_at(at+3,std.num.max(0.0,std.f64.abs(seed)-init))
+        // Disconnected probes have no terminal voltage. Keep the zero
+        // validity word even when their ambient field allows ignition.
+        if c.total.read_at(node)>0.0 {
+            let v=std.ffi.MutPtr.from_raw<f64>(raw+16).read_at(4)-offset
+            for i in 0..n { v+=r.rows.read_at(source+2+i)*out.read_at(i) }
+            let field=(u.read_at(node)-v)/r.rows.read_at(source)
+            let directed=if sense==0 { std.f64.abs(field) } else if sense==1 { field } else { -field }
+            out.write_at(at,field)
+            out.write_at(at+1,std.num.max(0.0,directed-prop))
+            out.write_at(at+4,1.0)
+        }
     }
-    let stride=5*n+9
+    for i in 0..(n+1) {
+        if c.total.read_at(i)>0.0 { u.write_at(i,u.read_at(i)+offset) }
+    }
+}
+
+priv fn flow_snapshots(c:Circuit,r:Rays,steps:u64,history:u64,
+                        init:f64,prop:f64,m:u64) -> bool needs { std.Unsafe } {
+    let stride=5*c.w.n+4+5*r.count
     for step in 0..(steps+1) {
         let out=std.ffi.MutPtr.from_raw<f64>(history+stride*8*step)
         if step>0 {
             advance_flow(c,m,std.ffi.MutPtr.from_raw<f64>(out.raw()-stride*8),out)
         }
         let offset=flow_state(c,out)
-        let at=5*n
-        let valid=c.total.read_at(node)>0.0
-        let u=std.ffi.MutPtr.from_raw<f64>(out.raw()+16*n)
-        if valid {
-            let v=probe.read_at(4)-offset
-            for i in 0..n { v+=w.rows.read_at(i*8)*out.read_at(i) }
-            let field=(u.read_at(node)-v)/dist
-            out.write_at(at+4,field)
-            out.write_at(at+5,std.num.max(0.0,std.f64.abs(field)-prop))
-            out.write_at(at+8,1.0)
-        }
-        out.write_at(at+6,seed)
-        out.write_at(at+7,std.num.max(0.0,std.f64.abs(seed)-init))
-        for i in 0..(n+1) {
-            if c.total.read_at(i)>0.0 { u.write_at(i,u.read_at(i)+offset) }
-        }
+        flow_observe(c,r,out,offset,init,prop)
         for j in 0..stride {
             if !(std.f64.abs(out.read_at(j))<=1.0e100) { return false }
         }
@@ -274,25 +302,34 @@ priv fn flow_snapshots(c:Circuit,body:u64,history:u64,scale:f64,
     true
 }
 
-// Header: RCF1, panel count, dt, epsilon, radius, seed threshold,
+// Header: RCF1 or RCF2, panel count, dt, epsilon, radius, seed threshold,
 // image-plane flag, propagation threshold. No growth or assumed step speed.
 pub fn flow_request(n:u64,dt:f64,eps:f64,radius:f64,init:f64,
-                    ground:u64,prop:f64) -> u8 needs { Host,std.Unsafe } {
+                    ground:u64,prop:f64,many:bool) -> u8 needs { Host,std.Unsafe } {
     if n<1 || n>192 || ground>1 || !(dt>=1.0e-15 && dt<=1.0) { return 2 }
     if !(eps>=1.0e-14 && eps<=1.0 && radius>=1.0e-6 && radius<=10000.0) { return 2 }
     if !(init>=0.0 && init<=1.0e10 && prop>=0.0 && prop<=1.0e10) { return 2 }
-    let words=10+7*n
+    let meta=Host.alloc(2,8)
+    if meta==0 { return 4 }
+    defer { Host.release(meta) }
+    if !transfer(meta,if many { 16u64 } else { 8u64 },false) { return 2 }
+    let header=std.ffi.MutPtr.from_raw<u64>(meta)
+    let steps=header.read_at(0)
+    let rays=if many { header.read_at(1) } else { 1u64 }
+    if steps<1 || steps>4096 || rays<1 || rays>256 { return 2 }
+    if n*steps>262144 || rays*steps>131072 { return 2 }
+    let words=7*rays+3+7*n
     let body=Host.alloc(words,8)
     if body==0 { return 4 }
     defer { Host.release(body) }
-    if !transfer(body,words*8,false) { return 2 }
-    let steps=std.ffi.MutPtr.from_raw<u64>(body).read_at(0)
-    if steps<1 || steps>4096 || n*steps>262144 { return 2 }
-    let xyz=std.ffi.MutPtr.from_raw<f64>(body+56)
+    // RCF1 has one ray and no count or sign. calloc supplies sense 0.
+    let skip=if many { 0u64 } else { 1u64 }
+    if !transfer(body+8*skip,(words-skip)*8,false) { return 2 }
+    let xyz=std.ffi.MutPtr.from_raw<f64>(body+56*rays)
     let parent=std.ffi.MutPtr.from_raw<u64>(xyz.raw()+24*(n+1))
     let data=std.ffi.MutPtr.from_raw<f64>(parent.raw()+8*n)
-    let count=(steps+1)*(5*n+9)
-    let base=Host.alloc(2*n*n+16*n+1+count,8)
+    let count=(steps+1)*(5*n+4+5*rays)
+    let base=Host.alloc(2*n*n+16*n+1+count+rays*(n+2),8)
     if base==0 { return 4 }
     defer { Host.release(base) }
     let w=wire_space(n,ground==1,base)
@@ -309,7 +346,9 @@ pub fn flow_request(n:u64,dt:f64,eps:f64,radius:f64,init:f64,
     if !flow_kernel(c,scale) { return 2 }
     let m=flow_routes(c,dt)
     if m>=n || !flow_factor(c,m) { return 2 }
-    if !flow_snapshots(c,body,history,scale,init,prop,m) { return 2 }
+    let r=Rays { count:rays,records:body,rows:std.ffi.MutPtr.from_raw<f64>(history+8*count) }
+    if !flow_probes(w,xyz,r,scale) { return 2 }
+    if !flow_snapshots(c,r,steps,history,init,prop,m) { return 2 }
     if !transfer(history,count*8,true) { return 5 }
     0
 }
