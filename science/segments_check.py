@@ -14,7 +14,7 @@ def elements(t,sources,radius=1.,ambient=0.):
     phi=analytic((.5*(start+end)).T,sources,ambient)[0]
     return np.c_[start,end,np.full(len(start),radius),phi]
 
-def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis=None,local=None,permission=None):
+def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis=None,local=None,permission=None,gradient=None):
     xyz=t.xyz
     assert len(np.unique(xyz,axis=0))==len(xyz)
     directions=DIR if basis is None else DIR@basis
@@ -29,6 +29,20 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis
     bg=analytic(ends.T,sources,0.)[0]
     np.testing.assert_allclose(t.nodes[:,3],analytic(xyz.T,sources,0.)[0],atol=1e-5,rtol=1e-10)
     panels=elements(t,sources,radius)
+    if gradient is not None:
+        # Independently accumulate voltage increments by summing every
+        # ancestor, then interpolate the offsets between endpoints.
+        delta=-np.sign(t.field[1:])*gradient*np.linalg.norm(xyz[1:]-xyz[t.parent[1:]],axis=1)
+        phi=np.zeros(len(xyz))
+        for k in range(1,len(xyz)):
+            j=k
+            while j:
+                phi[k]+=delta[j-1]
+                j=t.parent[j]
+        np.testing.assert_allclose(t.offsets,phi,rtol=1.e-12,atol=1.e-7)
+        u=(np.arange(t.parts)+.5)/t.parts
+        offsets=(phi[1:,None]*u+phi[t.parent[1:],None]*(1-u)).ravel()
+        panels[:,7]-=offsets
     response=mean_kernel(ends,panels,np.full(len(ends),radius),True)
     possible=ends[:,2]>=h
     err=[]
@@ -55,7 +69,8 @@ def verify(t,sources,tape,h=100.,threshold=80000.,radius=1.,transform=None,basis
             break
         possible&=np.linalg.norm(ends-xyz[i],axis=1)>.5*h
         n=26*(i+1)
-        field=(v-bg[:n]-response[:n,:prev]@(q/K4))/lengths[:n]
+        origin=v if gradient is None else v+np.repeat(phi[:i+1],26)
+        field=(origin-bg[:n]-response[:n,:prev]@(q/K4))/lengths[:n]
         weights=possible[:n]*np.maximum(0,abs(field)-threshold)
         assert t.nodes[i,7]==np.count_nonzero(weights),(t.nodes[i,7],np.count_nonzero(weights))
         if transform is not None:weights=transform(t,i,weights,lengths[:n])

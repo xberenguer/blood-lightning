@@ -7,6 +7,7 @@ priv struct Branches {
     cloud:std.ffi.MutPtr<f64>, count:u64, eps:f64, ambient:f64,
     tmp:std.ffi.MutPtr<f64>, rhs:std.ffi.MutPtr<f64>,
     audit:bool, rotate:bool, spacing:f64, persistence:f64, counts:std.ffi.MutPtr<f64>,
+    gradient:f64, offset:std.ffi.MutPtr<f64>,
     local:bool, frames:std.ffi.MutPtr<f64>, ratio:f64,
     degree:std.ffi.MutPtr<u64>, stats:std.ffi.MutPtr<f64>
 }
@@ -14,6 +15,19 @@ priv struct Branches {
 priv fn add_edge(b:Branches,i:u64) -> bool needs { Host,std.Unsafe } {
     let t=b.t
     let parent=t.sites.read_at(i*9+4).to_u64()
+    // Store signed voltage relative to the floating reference on each path.
+    let base=b.offset.read_at(parent)
+    let change=0.0f64
+    if b.gradient>0.0 {
+        let squared=0.0f64
+        for d in 0..3u64 {
+            let dx=t.sites.read_at(i*9+d)-t.sites.read_at(parent*9+d)
+            squared+=dx*dx
+        }
+        let sign=if t.sites.read_at(i*9+5)>0.0 { -1.0 } else { 1.0 }
+        change=sign*b.gradient*Host.root(squared)
+        b.offset.write_at(i,base+change)
+    }
     for p in 0..b.parts {
         let m=(i-1)*b.parts+p
         for d in 0..3u64 {
@@ -29,7 +43,9 @@ priv fn add_edge(b:Branches,i:u64) -> bool needs { Host,std.Unsafe } {
     if !sample_regions(b.cloud,b.count,b.tmp,b.parts,sampled,b.eps,b.ambient) { return false }
     for p in 0..b.parts {
         let m=(i-1)*b.parts+p
-        b.wire.rows.write_at(8*m+7,sampled.read_at(p*4))
+        // Solve for the reference potential with the panel offsets on the RHS.
+        let shift=base+change*((p.to_f64()+0.5)/b.parts.to_f64())
+        b.wire.rows.write_at(8*m+7,sampled.read_at(p*4)-shift)
         if !wire_append(b.wire,m) { return false }
     }
     let v=wire_solve(b.wire,i*b.parts,b.rhs)
@@ -80,7 +96,7 @@ priv fn choose_segment(b:Branches,i:u64,threshold:f64,draw:f64) -> bool needs { 
         for m in first..(i*b.parts) {
             b.cache.write_at(k+m,wire_effect(b.wire,m,x,y,z,t.scale))
         }
-        let drop=voltage-t.links.read_at(a+4)
+        let drop=voltage+b.offset.read_at(j/26)-t.links.read_at(a+4)
         for m in 0..(i*b.parts) {
             drop-=b.cache.read_at(k+m)*b.wire.q.read_at(m)
         }
@@ -129,7 +145,8 @@ priv fn discharge(b:Branches,tape:std.ffi.MutPtr<f64>,history:std.ffi.MutPtr<f64
 pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
                        count:u64,ambient:f64,mode:u64) -> u8 needs { Host,std.Unsafe } {
     let audit=mode!=0x314d4753u64
-    let local=mode==0x344b5246u64
+    let internal=mode==0x354b5246u64
+    let local=internal || mode==0x344b5246u64
     let turn=local || mode==0x334b5246u64
     let rotate=turn || mode==0x324b5246u64
     if count==0 || count>64 || n<2 || n>256 { return 2 }
@@ -139,10 +156,11 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     // diagnostics for every node after the charge history.
     // FRK3 adds a directional persistence distance and three counters per node.
     // FRK4 appends a constant link ratio and one quaternion per non-root choice site.
-    let header=Host.alloc(4,8)
+    // FRK5 adds an internal field in V/m and returns offsets after the counters.
+    let header=Host.alloc(5,8)
     if header==0 { return 4 }
     defer { Host.release(header) }
-    if !transfer(header,if local { 32u64 } else if turn { 24u64 } else if audit { 16u64 } else { 8u64 },false) { return 2 }
+    if !transfer(header,if internal { 40u64 } else if local { 32u64 } else if turn { 24u64 } else if audit { 16u64 } else { 8u64 },false) { return 2 }
     let parts=std.ffi.MutPtr.from_raw<u64>(header).read_at(0)
     if parts!=1 && parts!=2 && parts!=4 { return 2 }
     let spacing=std.ffi.MutPtr.from_raw<f64>(header).read_at(1)
@@ -151,11 +169,13 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     if !(persistence>=0.0 && persistence<=1.0e8) { return 2 }
     let ratio=std.ffi.MutPtr.from_raw<f64>(header).read_at(3)
     if !(ratio==0.0 || (ratio>=1.0 && ratio<=Host.root(3.0))) { return 2 }
+    let gradient=std.ffi.MutPtr.from_raw<f64>(header).read_at(4)
+    if !(gradient>=0.0 && gradient<=1.0e6) { return 2 }
     let cells=(n-1)*parts
     if cells>512 || radius*parts.to_f64()*4.0>h { return 2 }
     let frame_count=if local { n-2 } else { 0u64 }
     let words=5*count+3+n-1+4*frame_count
-    let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells+10*n
+    let size=words+9*n+26*n*7+26*7+n*cells/2+cells*cells+12*cells+26*n*cells+11*n
     let base=Host.alloc(size,8)
     if base==0 { return 4 }
     defer { Host.release(base) }
@@ -190,8 +210,9 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     let degree=std.ffi.MutPtr.from_raw<u64>(cache.raw()+8*26*n*cells)
     let stats=std.ffi.MutPtr.from_raw<f64>(degree.raw()+8*n)
     let counts=std.ffi.MutPtr.from_raw<f64>(stats.raw()+48*n)
+    let offset=std.ffi.MutPtr.from_raw<f64>(counts.raw()+24*n)
     let tree=Tree { n,h,scale:radius,sites,factor:wire.lu,w:wire.ones,u:wire.bias,q:wire.q,links }
-    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs,audit,rotate,spacing,persistence,counts,local,frames,ratio,degree,stats }
+    let model=Branches { t:tree,wire,parts,cache,cloud:clouds,count,eps,ambient,tmp,rhs,audit,rotate,spacing,persistence,counts,gradient,offset,local,frames,ratio,degree,stats }
     let used=discharge(model,tape,history,threshold)
     if used==0 { return 2 }
     let meta=std.ffi.MutPtr.from_raw<u64>(base)
@@ -201,5 +222,6 @@ pub fn segment_request(n:u64,h:f64,eps:f64,threshold:f64,radius:f64,
     if !transfer(history.raw(),used*(used-1)*4*parts,true) { return 5 }
     if audit && !transfer(stats.raw(),48*used,true) { return 5 }
     if turn && !transfer(counts.raw(),24*used,true) { return 5 }
+    if internal && !transfer(offset.raw(),8*used,true) { return 5 }
     0
 }

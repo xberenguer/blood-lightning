@@ -18,6 +18,7 @@ The first command runs the analytical checks and synthetic channel studies offli
 
 | Report in out/ | Inputs and scores | What was compared |
 |---|---|---|
+| Internal voltage gradient | internal-runs.csv, internal-summary.csv, internal-paired.csv, internal-stability.csv | Branch potential, termination and grid sensitivity |
 | Where the bends go.html | directions-runs.csv, directions-summary.csv, directions-score.csv | Fixed and rotated candidate sets, with variable and equal steps |
 | Direction and distance.html | persistence-runs.csv, persistence-summary.csv, persistence-score.csv | End-to-end displacement over 1 km, resolution, stability and projected shapes |
 | Turning the storm.html | rotation-links.csv, rotation-summary.csv, framed-links.csv, framed-summary.csv, rotation-trees.csv | First-step eligibility and whole-tree rotation tests |
@@ -29,6 +30,16 @@ The first command runs the analytical checks and synthetic channel studies offli
 | Tower pulse.html | pulse.csv, current.csv | Measured current and fitted pulse, with a 200 µs interval withheld |
 | Camera sequence.html | optical.csv, footprints.csv | Selected high-speed frames and relative light signal from the same archived event |
 | Analytical verification | verification.csv, boundary.csv | Exact solutions and sensitivity to the boundaries of the domain |
+
+## Does a voltage drop halt growth?
+
+[Study plan and equation](INTERNAL.md) · [Implementation](src/segments.blood) · [Independent verification](internal_check.py) · [Experiment](internal_study.py) · [Scoring](internal_score.py)
+
+FRK5 accepts the FRK4 settings plus `gradient=500.` in V/m. Each panel has a potential prescribed relative to the floating, neutral reference. See `tree.offsets` for the relative values and `tree.potentials(n)` for the absolute potentials at the first n sites when the tree had n sites. The sign is fixed at link creation. This is a deliberately simplified model inspired by [Mansell et al. (2002), paragraphs 19 and 28](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2000JD000244). It has no current or heating equation.
+
+Zero gradient reproduced the FRK4 histories exactly in the checks. Independent replay reproduced 288 decisions. The worst panel voltage discrepancy was 1.22 × 10⁻⁶ V. Relative charge error and charge imbalance stayed below 1.2 × 10⁻¹⁴ and 4.7 × 10⁻¹⁶ respectively.
+
+All 324 runs reached the computational cap. The test at 100 m used 36 paired starts across three prescribed storms. The first different link occurred at a median index of 19.5 for 500 V/m and 13.5 for 1000 V/m. At 20 km summed length, median paired positive charge changed by −0.204 C with a 95% bootstrap interval of −0.355 to +0.140 C for 500 V/m. No storm and gradient combination met all four grid stability requirements. We have no evidence yet of a physical end time. The stopping mechanism and critical field need independent testing with paths that can actually terminate. Reaching the cap alone does not show what will happen at greater lengths.
 
 ## Can a tip make a gentle turn?
 
